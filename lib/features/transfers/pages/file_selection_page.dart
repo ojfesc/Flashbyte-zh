@@ -14,7 +14,6 @@ import 'package:flashbyte/services/discovery/device_discovery_service.dart';
 import 'package:flashbyte/services/transfer/socket_service.dart';
 import 'package:flashbyte/services/transfer/clipboard_text_file.dart';
 import 'package:flashbyte/services/security/tls_identity_service.dart';
-import 'package:flashbyte/services/security/trusted_devices_service.dart';
 import 'package:flashbyte/services/platform/android_document_service.dart';
 import 'package:flashbyte/services/platform/android_saf_service.dart';
 import 'package:flashbyte/models/user_facing_error.dart';
@@ -86,7 +85,6 @@ class _FileSelectionPageState extends State<FileSelectionPage>
   String? _deviceId;
   String? _localIpAddress;
   DiscoveredDevice? _selectedReceiverPreview;
-  bool _selectedSenderUsesTls = false;
   List<DiscoveredDevice> discoveredDevices = const [];
   StreamSubscription? _socketSubscription;
   StreamSubscription<List<DiscoveredDevice>>? _discoverySubscription;
@@ -120,7 +118,6 @@ class _FileSelectionPageState extends State<FileSelectionPage>
     _discoverySubscription = DeviceDiscoveryService.instance.devicesStream
         .listen((devices) {
           if (!mounted) return;
-          _syncTrustedNames(devices);
           setState(() {
             discoveredDevices = devices;
             isDiscovering = false;
@@ -361,7 +358,6 @@ class _FileSelectionPageState extends State<FileSelectionPage>
       DeviceDiscoveryService.instance.requestRefresh();
       if (!mounted) return;
       final knownDevices = DeviceDiscoveryService.instance.devices;
-      _syncTrustedNames(knownDevices);
       setState(() {
         discoveredDevices = knownDevices;
       });
@@ -374,19 +370,6 @@ class _FileSelectionPageState extends State<FileSelectionPage>
 
     if (mounted) {
       await _ensureReceiveReady();
-    }
-  }
-
-  void _syncTrustedNames(List<DiscoveredDevice> devices) {
-    final entries = <({String fingerprint, String name})>[];
-    for (final device in devices) {
-      final fingerprint = device.certificateFingerprint;
-      if (fingerprint != null && fingerprint.isNotEmpty) {
-        entries.add((fingerprint: fingerprint, name: device.name));
-      }
-    }
-    if (entries.isNotEmpty) {
-      unawaited(TrustedDevicesService.instance.syncFromDiscovery(entries));
     }
   }
 
@@ -797,7 +780,6 @@ class _FileSelectionPageState extends State<FileSelectionPage>
       await DeviceDiscoveryService.instance.stopAdvertising();
       receiveStarted = false;
       final useTLS = await AppSettings.getUseTls();
-      _selectedSenderUsesTls = useTLS;
       if (advertisedTls != null && advertisedTls != useTLS) {
         setState(() {
           isConnectingToSender = false;
@@ -924,7 +906,7 @@ class _FileSelectionPageState extends State<FileSelectionPage>
         }
         break;
       case 'connected_to_host':
-        _openOutgoingOffer();
+        unawaited(_openOutgoingOffer());
         break;
       case 'hosting':
         setState(() {});
@@ -986,7 +968,6 @@ class _FileSelectionPageState extends State<FileSelectionPage>
     String firstFileId,
   ) async {
     final sender = SocketService.instance.connectedPeerInfo;
-    final senderFingerprint = sender?['certFingerprint'] as String?;
     final fileIds = <String>[
       for (final file in files)
         if (file['fileId'] is String) file['fileId'] as String,
@@ -995,11 +976,14 @@ class _FileSelectionPageState extends State<FileSelectionPage>
       fileIds.add(firstFileId);
     }
 
-    await TrustedDevicesService.instance.load();
-    if (TrustedDevicesService.instance.isTrusted(senderFingerprint)) {
-      // Trusted sender — accept automatically without showing the approval UI.
+    final autoReceive = await AppSettings.getAutoReceive();
+    if (autoReceive) {
+      // Auto-receive skips the approval page on both sides.
       SocketService.instance.acceptTransfers(fileIds);
-      if (!mounted) return;
+      if (!mounted) {
+        _incomingOfferOpen = false;
+        return;
+      }
       _openChatIfNeeded(initialBatchFiles: files);
       _incomingOfferOpen = false;
       return;
@@ -1016,9 +1000,6 @@ class _FileSelectionPageState extends State<FileSelectionPage>
             IncomingTransferOfferPage(
               files: files,
               sender: sender,
-              receiverName: deviceName ?? _deviceNameController.text,
-              receiverType: _localDeviceType,
-              receiverUsesTls: SocketService.instance.isSecureHosting,
               onAccept: () {
                 SocketService.instance.acceptTransfers(fileIds);
                 Navigator.of(context).pop(true);
@@ -1043,12 +1024,38 @@ class _FileSelectionPageState extends State<FileSelectionPage>
         });
   }
 
-  void _openOutgoingOffer() {
+  Future<void> _openOutgoingOffer() async {
     if (_outgoingOfferOpen || chatOpened || selectedFiles.isEmpty) {
       return;
     }
 
     _outgoingOfferOpen = true;
+    final peerInfo = await SocketService.instance.waitForPeerInfo();
+    if (!mounted) return;
+    if (chatOpened) {
+      _outgoingOfferOpen = false;
+      return;
+    }
+
+    if (peerInfo?['autoReceive'] == true && !chatOpened) {
+      _outgoingOfferOpen = false;
+      setState(() {
+        isConnectingToSender = false;
+        _selectedReceiverPreview = null;
+      });
+      _sendSelectedFiles();
+      _openChatIfNeeded();
+      return;
+    }
+
+    if (!SocketService.instance.hasEstablishedConnection) {
+      _outgoingOfferOpen = false;
+      if (mounted) {
+        setState(() => isConnectingToSender = false);
+      }
+      return;
+    }
+
     final receiverPreview = _selectedReceiverPreview;
     Navigator.of(context)
         .push(
@@ -1057,9 +1064,6 @@ class _FileSelectionPageState extends State<FileSelectionPage>
               files: List<FastFilePickerPath>.from(selectedFiles),
               onStartSending: _sendSelectedFiles,
               onCancel: _cancelOutgoingOffer,
-              senderName: deviceName ?? _deviceNameController.text,
-              senderType: _localDeviceType,
-              senderUsesTls: _selectedSenderUsesTls,
               receiverPreview: receiverPreview,
             ),
           ),
@@ -1104,11 +1108,6 @@ class _FileSelectionPageState extends State<FileSelectionPage>
       },
     );
   }
-
-  DiscoveredDeviceType get _localDeviceType =>
-      Platform.isAndroid || Platform.isIOS
-      ? DiscoveredDeviceType.phone
-      : DiscoveredDeviceType.laptop;
 
   void _sendSelectedFiles() {
     final l10n = AppLocalizations.of(context);
