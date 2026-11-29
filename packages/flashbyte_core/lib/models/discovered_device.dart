@@ -6,18 +6,12 @@ class DiscoveredDevice {
     required this.name,
     required this.address,
     required this.port,
-    required this.usesTls,
     required this.type,
-    this.certificateFingerprint,
-    this.certificatePem,
   });
 
   final String id;
   final String name;
   final String address;
   final int port;
-  final bool usesTls;
   final DiscoveredDeviceType type;
-  final String? certificateFingerprint;
-  final String? certificatePem;
 }
