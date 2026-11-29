@@ -982,11 +982,18 @@ class _FileSelectionPageState extends State<FileSelectionPage>
   ) async {
     final sender = SocketService.instance.connectedPeerInfo;
     final senderFingerprint = sender?['certFingerprint'] as String?;
+    final fileIds = <String>[
+      for (final file in files)
+        if (file['fileId'] is String) file['fileId'] as String,
+    ];
+    if (fileIds.isEmpty) {
+      fileIds.add(firstFileId);
+    }
 
     await TrustedDevicesService.instance.load();
     if (TrustedDevicesService.instance.isTrusted(senderFingerprint)) {
       // Trusted sender — accept automatically without showing the approval UI.
-      SocketService.instance.acceptTransfer(firstFileId);
+      SocketService.instance.acceptTransfers(fileIds);
       if (!mounted) return;
       _openChatIfNeeded(initialBatchFiles: files);
       _incomingOfferOpen = false;
@@ -1008,11 +1015,13 @@ class _FileSelectionPageState extends State<FileSelectionPage>
               receiverType: _localDeviceType,
               receiverUsesTls: SocketService.instance.isSecureHosting,
               onAccept: () {
-                SocketService.instance.acceptTransfer(firstFileId);
+                SocketService.instance.acceptTransfers(fileIds);
                 Navigator.of(context).pop(true);
               },
               onDecline: () {
-                SocketService.instance.declineTransfer(firstFileId);
+                for (final fileId in fileIds) {
+                  SocketService.instance.declineTransfer(fileId);
+                }
                 Navigator.of(context).pop(false);
               },
             ),
