@@ -64,17 +64,16 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        // 传输期间的前台服务启停：Dart 侧在文件开始传输时调用 start，
-        // 传输结束或连接断开时调用 stop。
+        // 传输期间的前台服务启停：Dart 侧在文件请求到达时调用 start，
+        // 最后一个请求结束或连接断开时调用 stop。
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "flashbyte/foreground_service"
         ).setMethodCallHandler { call, result ->
             when (call.method) {
-                "start" -> {
+                "start" -> result.success(
                     TransferForegroundService.start(applicationContext)
-                    result.success(null)
-                }
+                )
                 "stop" -> {
                     TransferForegroundService.stop(applicationContext)
                     result.success(null)
