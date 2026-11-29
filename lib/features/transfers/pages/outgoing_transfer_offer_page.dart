@@ -112,13 +112,6 @@ class _OutgoingTransferOfferPageState extends State<OutgoingTransferOfferPage> {
     final receiverType = _receiver?['deviceType'] == 'laptop'
         ? DiscoveredDeviceType.laptop
         : widget.receiverPreview?.type ?? DiscoveredDeviceType.phone;
-    final receiverUsesTls =
-        (_receiver?['tls'] as bool?) ??
-        widget.receiverPreview?.usesTls ??
-        false;
-    final receiverFingerprint =
-        _receiver?['certFingerprint'] as String? ??
-        widget.receiverPreview?.certificateFingerprint;
 
     return PopScope(
       canPop: false,
@@ -152,8 +145,6 @@ class _OutgoingTransferOfferPageState extends State<OutgoingTransferOfferPage> {
                         receiverName,
                         receiverAddress,
                         receiverType,
-                        receiverUsesTls,
-                        receiverFingerprint,
                       )
                     : _buildOutcomeContent(context, colorScheme),
               ),
@@ -170,8 +161,6 @@ class _OutgoingTransferOfferPageState extends State<OutgoingTransferOfferPage> {
     String receiverName,
     String? receiverAddress,
     DiscoveredDeviceType receiverType,
-    bool receiverUsesTls,
-    String? receiverFingerprint,
   ) {
     final l10n = AppLocalizations.of(context);
     final receiverPort =
@@ -195,8 +184,6 @@ class _OutgoingTransferOfferPageState extends State<OutgoingTransferOfferPage> {
                 type: receiverType,
                 address: receiverAddress ?? l10n.addressPending,
                 port: receiverPort,
-                usesTls: receiverUsesTls,
-                fingerprint: receiverFingerprint,
                 color: colorScheme.primaryContainer,
                 foregroundColor: colorScheme.onPrimaryContainer,
               ),
@@ -476,8 +463,6 @@ class _ApprovalDeviceRow extends StatelessWidget {
     required this.type,
     required this.address,
     required this.port,
-    required this.usesTls,
-    this.fingerprint,
     required this.color,
     required this.foregroundColor,
   });
@@ -488,8 +473,6 @@ class _ApprovalDeviceRow extends StatelessWidget {
   final DiscoveredDeviceType type;
   final String address;
   final int? port;
-  final bool usesTls;
-  final String? fingerprint;
   final Color color;
   final Color foregroundColor;
 
@@ -568,17 +551,6 @@ class _ApprovalDeviceRow extends StatelessWidget {
                       icon: Icons.numbers_rounded,
                       label: l10n.portLabel(port!),
                     ),
-                  _DetailPill(
-                    icon: usesTls
-                        ? Icons.lock_rounded
-                        : Icons.lock_open_rounded,
-                    label: usesTls ? l10n.tlsEnabled : l10n.unencrypted,
-                  ),
-                  if (usesTls && fingerprint != null)
-                    _DetailPill(
-                      icon: Icons.fingerprint_rounded,
-                      label: 'TLS ${_shortFingerprint(fingerprint!)}',
-                    ),
                 ],
               ),
             ],
@@ -586,13 +558,6 @@ class _ApprovalDeviceRow extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  String _shortFingerprint(String value) {
-    if (value.length <= 12) {
-      return value;
-    }
-    return '${value.substring(0, 6)}...${value.substring(value.length - 6)}';
   }
 }
 
