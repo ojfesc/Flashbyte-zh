@@ -13,18 +13,12 @@ class OutgoingTransferOfferPage extends StatefulWidget {
     required this.files,
     required this.onStartSending,
     required this.onCancel,
-    required this.senderName,
-    required this.senderType,
-    required this.senderUsesTls,
     this.receiverPreview,
   });
 
   final List<FastFilePickerPath> files;
   final VoidCallback onStartSending;
   final Future<void> Function() onCancel;
-  final String senderName;
-  final DiscoveredDeviceType senderType;
-  final bool senderUsesTls;
   final DiscoveredDevice? receiverPreview;
 
   @override
@@ -192,27 +186,6 @@ class _OutgoingTransferOfferPageState extends State<OutgoingTransferOfferPage> {
           mainAxisSize: MainAxisSize.min,
           spacing: 12,
           children: [
-            _maybeAnimate(
-              context,
-              _ApprovalDeviceRow(
-                label: l10n.thisDevice,
-                name: widget.senderName,
-                detail: _deviceTypeLabel(l10n, widget.senderType),
-                type: widget.senderType,
-                address: l10n.localSenderLabel,
-                port: null,
-                usesTls: widget.senderUsesTls,
-                color: colorScheme.secondaryContainer,
-                foregroundColor: colorScheme.onSecondaryContainer,
-              ),
-              (child) => child
-                  .animate()
-                  .fadeIn(delay: 120.ms, duration: 180.ms)
-                  .slideY(begin: 0.05, end: 0, curve: Curves.easeOutCubic),
-            ),
-            _TransferDirectionDivider(
-              secure: receiverUsesTls && widget.senderUsesTls,
-            ),
             _maybeAnimate(
               context,
               _ApprovalDeviceRow(
@@ -488,65 +461,6 @@ class _ApprovalHeader extends StatelessWidget {
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
             color: colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _TransferDirectionDivider extends StatelessWidget {
-  const _TransferDirectionDivider({required this.secure});
-
-  final bool secure;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Row(
-      children: [
-        Expanded(
-          child: Divider(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-          ),
-        ),
-        Container(
-          constraints: const BoxConstraints(minHeight: 34),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: secure
-                ? colorScheme.primaryContainer
-                : colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(17),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 6,
-            children: [
-              Icon(
-                secure ? Icons.lock_rounded : Icons.lock_open_rounded,
-                size: 16,
-                color: secure
-                    ? colorScheme.onPrimaryContainer
-                    : colorScheme.onSurfaceVariant,
-              ),
-              Text(
-                secure ? l10n.secureRequest : l10n.unencryptedRequest,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: secure
-                      ? colorScheme.onPrimaryContainer
-                      : colorScheme.onSurfaceVariant,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: Divider(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.7),
           ),
         ),
       ],
