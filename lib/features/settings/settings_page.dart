@@ -341,7 +341,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                   color: Colors.black,
                                   shape: BoxShape.circle,
                                   border: Border.all(
-                                    color: const Color(0xFFDDDDDD),
+                                    color: const Color(0xFFFAFAFA),
                                     width: 1.5,
                                   ),
                                 ),
