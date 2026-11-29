@@ -36,15 +36,16 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _useTLS = true;
   bool _isLoading = true;
   late final TextEditingController _portController;
-  late final TextEditingController _downloadDirectoryController;
   late final FocusNode _portFocusNode;
   Timer? _portSaveDebounce;
+
+  /// 下载目录的完整路径，用于设置页换行显示。
+  String _downloadDirectoryDisplay = '';
 
   @override
   void initState() {
     super.initState();
     _portController = TextEditingController();
-    _downloadDirectoryController = TextEditingController();
     _portFocusNode = FocusNode();
     _portFocusNode.addListener(_handlePortFocusChange);
     _loadSettings();
@@ -58,7 +59,6 @@ class _SettingsPageState extends State<SettingsPage> {
       ..removeListener(_handlePortFocusChange)
       ..dispose();
     _portController.dispose();
-    _downloadDirectoryController.dispose();
     super.dispose();
   }
 
@@ -70,7 +70,7 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() {
       _useTLS = prefs.getBool(AppSettings.useTlsKey) ?? true;
       _portController.text = port.toString();
-      _downloadDirectoryController.text =
+      _downloadDirectoryDisplay =
           AppSettings.formatDownloadDirectoryForDisplay(downloadDirectory);
       _isLoading = false;
     });
@@ -215,8 +215,10 @@ class _SettingsPageState extends State<SettingsPage> {
       await AppSettings.setDownloadDirectory(targetDirectory);
       SocketService.instance.setDownloadDirectory(targetDirectory);
       if (!mounted) return;
-      _downloadDirectoryController.text =
-          AppSettings.formatDownloadDirectoryForDisplay(targetDirectory);
+      setState(() {
+        _downloadDirectoryDisplay =
+            AppSettings.formatDownloadDirectoryForDisplay(targetDirectory);
+      });
       return;
     }
 
@@ -240,8 +242,11 @@ class _SettingsPageState extends State<SettingsPage> {
 
     await AppSettings.setDownloadDirectory(folderPath);
     SocketService.instance.setDownloadDirectory(folderPath);
-    _downloadDirectoryController.text =
-        AppSettings.formatDownloadDirectoryForDisplay(folderPath);
+    if (!mounted) return;
+    setState(() {
+      _downloadDirectoryDisplay =
+          AppSettings.formatDownloadDirectoryForDisplay(folderPath);
+    });
   }
 
   Future<void> _toggleDynamicColors(bool value) async {
@@ -473,33 +478,76 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ),
                 ),
-                ListTile(
-                  title: Text(l10n.downloadFolder),
-                  subtitle: Text(
-                    widget.locked
-                        ? l10n.disconnectBeforeFolder
-                        : l10n.downloadFolderSubtitle,
-                  ),
-                  trailing: SizedBox(
-                    width: 260,
-                    child: TextField(
-                      controller: _downloadDirectoryController,
-                      readOnly: true,
-                      enabled: !widget.locked,
-                      onTap: _pickDownloadDirectory,
-                      decoration: InputDecoration(
-                        isDense: true,
-                        border: const OutlineInputBorder(),
-                        hintText: l10n.chooseDownloadFolderHint,
-                        suffixIcon: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.folder_open_rounded),
-                            const SizedBox(width: 8),
-                          ],
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l10n.downloadFolder,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        widget.locked
+                            ? l10n.disconnectBeforeFolder
+                            : l10n.downloadFolderSubtitle,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
-                    ),
+                      const SizedBox(height: 8),
+                      InkWell(
+                        onTap: widget.locked ? null : _pickDownloadDirectory,
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: widget.locked
+                                  ? Theme.of(context).disabledColor
+                                  : Theme.of(context).colorScheme.outline,
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _downloadDirectoryDisplay.isEmpty
+                                      ? l10n.chooseDownloadFolderHint
+                                      : _downloadDirectoryDisplay.replaceAll(
+                                          '/',
+                                          '/\u200B',
+                                        ),
+                                  softWrap: true,
+                                  style: Theme.of(context).textTheme.bodyMedium
+                                      ?.copyWith(
+                                        color: widget.locked
+                                            ? Theme.of(
+                                                context,
+                                              ).disabledColor
+                                            : null,
+                                      ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Icon(
+                                Icons.folder_open_rounded,
+                                color: widget.locked
+                                    ? Theme.of(context).disabledColor
+                                    : Theme.of(context).colorScheme.primary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 Padding(
