@@ -11,7 +11,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 class AppSettings {
-  static const useTlsKey = 'useTLS';
   static const String portKey = 'connectionPort';
   static const String downloadDirectoryKey = 'downloadDirectory';
   static const String dynamicColorsEnabledKey = 'dynamicColorsEnabled';
@@ -40,11 +39,6 @@ class AppSettings {
     'teal': Colors.teal,
     'amoled': Colors.grey,
   };
-
-  static Future<bool> getUseTls() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(useTlsKey) ?? true;
-  }
 
   static Future<int> getPort() async {
     final prefs = await SharedPreferences.getInstance();
