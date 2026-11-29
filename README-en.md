@@ -26,7 +26,7 @@
 - **No external server**: connections are plain TCP inside your network.
 - **Batches and resume**: offer many files at once, accept or decline them together, pause / resume / cancel the whole batch, and continue interrupted files from the received offset.
 - **Several send sources**: files, folders, and clipboard text (the receiver writes it back to its clipboard); on desktop you can also drop files straight into the window.
-- **Trusted devices**: remember a peer by certificate fingerprint and accept its offers automatically.
+- **Auto receive**: accept incoming offers immediately without showing approval pages on either device.
 - **Chinese and English UI**: follow the system language, or pick 简体中文 / English.
 - **Open source, no data collected**: all code is public.
 
@@ -648,7 +648,7 @@ Scope: file-by-file comparison against the upstream `v3.1.4` source (excluding `
 | iOS / macOS | `ios/Runner.xcodeproj/project.pbxproj`, `ios/Runner/AppDelegate.swift`, `ios/Runner/Info.plist`, `macos/Runner.xcodeproj/project.pbxproj`, `macos/Runner/AppDelegate.swift`, `macos/Runner/Info.plist`, `macos/Runner/MainFlutterWindow.swift` |
 | Linux / Windows window | `linux/runner/my_application.cc`, `windows/runner/main.cpp`, `windows/runner/flutter_window.cpp` |
 | UI and localization | `lib/main.dart`, `lib/app/app_settings.dart`, `lib/features/settings/settings_page.dart`, `lib/features/transfers/pages/file_selection_page.dart`, `lib/features/transfers/pages/incoming_transfer_offer_page.dart`, `lib/features/transfers/pages/outgoing_transfer_offer_page.dart`, `lib/features/transfers/pages/tcp_chat_page.dart`, `lib/features/transfers/widgets/transfer_widget.dart`, `lib/features/transfers/widgets/file_preview_widget.dart` |
-| Transfer, discovery and security | `lib/services/transfer/file_transfer_isolate.dart`, `lib/services/transfer/socket_service.dart`, `lib/services/discovery/device_discovery_service.dart`, `lib/services/security/tls_identity_service.dart`, `lib/services/security/trusted_devices_service.dart` |
+| Transfer, discovery and security | `lib/services/transfer/file_transfer_isolate.dart`, `lib/services/transfer/socket_service.dart`, `lib/services/discovery/device_discovery_service.dart`, `lib/services/security/tls_identity_service.dart` |
 | `flashbyte_core` | `lib/protocol/frame_protocol.dart`, `lib/utils/file_utils.dart`, `lib/utils/utils.dart`, `lib/adapters/output_target_adapter.dart`, `lib/identity/device_identity.dart`, `lib/identity/identity.dart` |
 | Tests | `packages/flashbyte_core/test/frame_protocol_test.dart`, `packages/flashbyte_core/test/file_utils_test.dart`, `packages/flashbyte_core/test/device_identity_test.dart`, `test/features/transfers/transfer_widget_test.dart` |
 
