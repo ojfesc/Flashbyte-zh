@@ -158,7 +158,6 @@ String clientConnectErrorMessage({
   required Object error,
   required String? host,
   required int? port,
-  required bool useTLS,
 }) {
   final details = error.toString();
   final endpoint = host == null || port == null
@@ -169,11 +168,5 @@ String clientConnectErrorMessage({
     return 'Could not reach $endpoint. Check that the IP address and port are correct, both devices are on the same network, and the receiver server is running.\n\nDetails: $details';
   }
 
-  if (details.toLowerCase().contains('hostname mismatch')) {
-    return 'Could not verify the receiver TLS certificate name. Refresh discovery and try connecting to the receiver again.\n\nDetails: $details';
-  }
-
-  return useTLS
-      ? 'This device has TLS enabled, but the other device appears to have TLS disabled or an incompatible certificate. Disable TLS on this device, or enable TLS on the other device, then try again.\n\nDetails: $details'
-      : 'This device has TLS disabled, but the other device appears to require TLS. Enable TLS on this device, or disable TLS on the other device, then try again.\n\nDetails: $details';
+  return 'Could not establish a connection to $endpoint. Check the network and receiver, then try again.\n\nDetails: $details';
 }
