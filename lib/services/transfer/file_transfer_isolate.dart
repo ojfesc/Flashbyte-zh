@@ -3012,8 +3012,8 @@ class _SafBackpressureGate {
   Completer<void>? _resumeWaiter;
   Future<void>? _closeFuture;
 
-  /// Platform messages stay well below the binder transaction limit.
-  static const int _maxChunkBytes = 256 * 1024;
+  /// One 1 MB write per incoming 1 MB frame; fewer platform round trips.
+  static const int _maxChunkBytes = 1024 * 1024;
 
   Future<void> write(Uint8List data) async {
     if (data.isEmpty || _closed || _error != null) {
