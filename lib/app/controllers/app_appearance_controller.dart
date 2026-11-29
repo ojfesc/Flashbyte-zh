@@ -12,10 +12,16 @@ class AppAppearanceController extends ChangeNotifier {
   ThemeMode _themeMode = ThemeMode.system;
   bool _isLoaded = false;
 
+  static const Color _amoledWhite = Color(0xFFFAFAFA);
+
   bool get isLoaded => _isLoaded;
   bool get useDynamicColors => _useDynamicColors;
   String get primaryColorName => _primaryColorName;
   ThemeMode get themeMode => _themeMode;
+
+  /// AMOLED renders dark without overwriting the saved theme mode.
+  ThemeMode get effectiveThemeMode =>
+      isAmoled ? ThemeMode.dark : _themeMode;
   bool get isAmoled => _primaryColorName == 'amoled';
   MaterialColor get seedColor =>
       AppSettings.getPrimaryColorByName(_primaryColorName);
@@ -82,38 +88,38 @@ class AppAppearanceController extends ChangeNotifier {
     );
   }
 
-  /// Pure monochrome AMOLED theme: black, soft white, and grey only.
-  /// No hue — zero saturation. Primary accent uses a softened white.
+  /// Pure monochrome AMOLED theme: black, near-white, and grey only.
+  /// No hue — zero saturation. Primary accent uses the AMOLED white.
   ThemeData _buildAmoledTheme() {
     final amoledScheme =
         ColorScheme.fromSeed(
           seedColor: const Color(0xFF8A8A8A),
           brightness: Brightness.dark,
         ).copyWith(
-          primary: const Color(0xFFDDDDDD),
+          primary: _amoledWhite,
           onPrimary: const Color(0xFF000000),
           primaryContainer: const Color(0xFF1A1A1A),
-          onPrimaryContainer: const Color(0xFFD6D6D6),
+          onPrimaryContainer: _amoledWhite,
           secondary: const Color(0xFFB3B3B3),
           onSecondary: const Color(0xFF000000),
           secondaryContainer: const Color(0xFF2A2A2A),
-          onSecondaryContainer: const Color(0xFFDCDCDC),
+          onSecondaryContainer: _amoledWhite,
           tertiary: const Color(0xFF8A8A8A),
           onTertiary: const Color(0xFF000000),
           tertiaryContainer: const Color(0xFF1F1F1F),
-          onTertiaryContainer: const Color(0xFFD0D0D0),
+          onTertiaryContainer: _amoledWhite,
           error: const Color(0xFFFFB4AB),
           onError: const Color(0xFF690005),
           errorContainer: const Color(0xFF93000A),
           onErrorContainer: const Color(0xFFFFDAD6),
           surface: const Color(0xFF000000),
-          onSurface: const Color(0xFFE2E2E2),
+          onSurface: _amoledWhite,
           onSurfaceVariant: const Color(0xFF9E9E9E),
           outline: const Color(0xFF8A8A8A),
           outlineVariant: const Color(0xFF4A4A4A),
           shadow: const Color(0xFF000000),
           scrim: const Color(0xFF000000),
-          inverseSurface: const Color(0xFFD2D2D2),
+          inverseSurface: _amoledWhite,
           onInverseSurface: const Color(0xFF1A1A1A),
           surfaceContainerLowest: const Color(0xFF000000),
           surfaceContainerLow: const Color(0xFF111111),
@@ -121,11 +127,11 @@ class AppAppearanceController extends ChangeNotifier {
           surfaceContainerHigh: const Color(0xFF2E2E2E),
           surfaceContainerHighest: const Color(0xFF383838),
           surfaceBright: const Color(0xFF1A1A1A),
-          primaryFixed: const Color(0xFFDDDDDD),
+          primaryFixed: _amoledWhite,
           onPrimaryFixed: const Color(0xFF000000),
           primaryFixedDim: const Color(0xFFC8C8C8),
           onPrimaryFixedVariant: const Color(0xFF1A1A1A),
-          secondaryFixed: const Color(0xFFD6D6D6),
+          secondaryFixed: _amoledWhite,
           onSecondaryFixed: const Color(0xFF000000),
           secondaryFixedDim: const Color(0xFFB3B3B3),
           onSecondaryFixedVariant: const Color(0xFF2A2A2A),
