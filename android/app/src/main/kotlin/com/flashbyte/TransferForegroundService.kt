@@ -55,7 +55,7 @@ class TransferForegroundService : Service() {
                     WAKE_LOCK_TAG
                 ).apply {
                     setReferenceCounted(false)
-                    acquire(LOCK_TIMEOUT_MS)
+                    acquire()
                 }
                 Log.i(TAG, "CPU wake lock acquired")
             } catch (error: Exception) {
@@ -153,9 +153,6 @@ class TransferForegroundService : Service() {
         private const val NOTIFICATION_ID = 8060
         private const val WAKE_LOCK_TAG = "Flashbyte:Transfer"
         private const val WIFI_LOCK_TAG = "Flashbyte:Transfer"
-
-        /** 锁最长持有 6 小时，防止异常情况下长期占用。 */
-        private const val LOCK_TIMEOUT_MS = 6 * 60 * 60 * 1000L
 
         /** 启动前台服务；返回 false 表示系统拒绝了本次启动。 */
         fun start(context: Context): Boolean {
