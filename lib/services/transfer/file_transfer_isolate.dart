@@ -2584,20 +2584,22 @@ void _handleSocketConnection(
 
 Future<String> _resolveDownloadDirectory({String? commandDirectory}) async {
   if (commandDirectory != null && commandDirectory.isNotEmpty) {
-    if (Platform.isAndroid && AndroidSafService.isTreeUri(commandDirectory)) {
-      return commandDirectory;
-    }
-    final directory = Directory(commandDirectory);
-    if (await directory.exists()) {
-      return commandDirectory;
+    if (Platform.isAndroid) {
+      if (AndroidSafService.isTreeUri(commandDirectory)) {
+        return commandDirectory;
+      }
+    } else {
+      final directory = Directory(commandDirectory);
+      if (await directory.exists()) {
+        return commandDirectory;
+      }
     }
   }
 
   if (Platform.isAndroid) {
-    final dirObject = await getExternalStorageDirectory();
-    if (dirObject != null) {
-      return dirObject.path;
-    }
+    throw Exception(
+      'No download folder selected. Choose one in Settings before receiving files.',
+    );
   }
 
   final dirObject = await getDownloadsDirectory();
@@ -2721,9 +2723,14 @@ Future<int> _partialSizeFor({
   if (resumeKey.isEmpty) {
     return 0;
   }
-  final resolved = await _resolveDownloadDirectory(
-    commandDirectory: configuredDownloadDirectory,
-  );
+  var resolved = '';
+  try {
+    resolved = await _resolveDownloadDirectory(
+      commandDirectory: configuredDownloadDirectory,
+    );
+  } catch (_) {
+    return 0;
+  }
   if (Platform.isAndroid && AndroidSafService.isTreeUri(resolved)) {
     try {
       final child = await Saf().child(resolved, [_safPartialName(resumeKey)]);
@@ -2757,7 +2764,7 @@ Future<core.OutputTarget> _createOutputTarget({
   required int startOffset,
   void Function(Object error)? onWriteError,
 }) async {
-  var resolvedDirectory = await _resolveDownloadDirectory(
+  final resolvedDirectory = await _resolveDownloadDirectory(
     commandDirectory: configuredDownloadDirectory,
   );
 
@@ -2768,19 +2775,15 @@ Future<core.OutputTarget> _createOutputTarget({
 
   final usesSaf =
       Platform.isAndroid && AndroidSafService.isTreeUri(resolvedDirectory);
-  if (!usesSaf && !await _directoryIsWritable(resolvedDirectory)) {
-    // Sandboxed macOS denies the Downloads folder until the user grants
-    // per-app consent (Privacy & Security > Files & Folders). Fall back to
-    // the app container, which is always writable, instead of failing.
-    final supportDir = await getApplicationSupportDirectory();
-    final fallbackDirectory =
-        '${supportDir.path}${Platform.pathSeparator}Downloads';
-    await Directory(fallbackDirectory).create(recursive: true);
-    debugPrint(
-      '[RECEIVE] "$resolvedDirectory" is not writable; '
-      'falling back to "$fallbackDirectory"',
+  if (Platform.isAndroid && !usesSaf) {
+    throw Exception(
+      'Select a download folder in Settings before receiving files.',
     );
-    resolvedDirectory = fallbackDirectory;
+  }
+  if (!usesSaf && !await _directoryIsWritable(resolvedDirectory)) {
+    throw Exception(
+      'Download folder is not writable. Choose another folder.',
+    );
   }
 
   if (usesSaf) {
