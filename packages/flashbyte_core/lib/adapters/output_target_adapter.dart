@@ -22,7 +22,7 @@ class OutputTarget {
   factory OutputTarget.custom({
     required String fileName,
     required String filePath,
-    required void Function(Uint8List) writeChunk,
+    required Future<void> Function(Uint8List) writeChunk,
     required Future<void> Function() closeWriter,
     required Future<void> Function() deleteFile,
     Future<void> Function()? finalizeFile,
@@ -51,10 +51,14 @@ class OutputTarget {
     return OutputTarget._(
       fileName: fileName,
       filePath: filePath,
-      writeChunk: (data) => sink.add(data),
+      writeChunk: (data) async {
+        sink.add(data);
+      },
       closeWriter: () => sink.close(),
       deleteFile: () async {
-        await sink.close();
+        try {
+          await sink.close();
+        } catch (_) {}
         try {
           if (await file.exists()) {
             await file.delete();
@@ -67,7 +71,9 @@ class OutputTarget {
 
   final String fileName;
   final String filePath;
-  final void Function(Uint8List) writeChunk;
+
+  /// Writes one chunk and completes after the target accepted the data.
+  final Future<void> Function(Uint8List) writeChunk;
   final Future<void> Function() closeWriter;
   final Future<void> Function() deleteFile;
 
