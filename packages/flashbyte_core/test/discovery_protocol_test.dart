@@ -25,8 +25,6 @@ void main() {
         deviceId: 'abc-123',
         name: 'Test Device',
         port: 8050,
-        usesTls: true,
-        certificateFingerprint: 'aabb',
         deviceType: 'laptop',
       );
       expect(packet['protocol'], kDiscoveryProtocol);
@@ -34,8 +32,6 @@ void main() {
       expect(packet['id'], 'abc-123');
       expect(packet['name'], 'Test Device');
       expect(packet['port'], 8050);
-      expect(packet['tls'], true);
-      expect(packet['certFingerprint'], 'aabb');
       expect(packet['deviceType'], 'laptop');
     });
   });
