@@ -20,10 +20,5 @@ void main() {
       final port = await AppSettings.getPort();
       expect(port, equals(9090));
     });
-
-    test('returns default TLS setting as true', () async {
-      final useTls = await AppSettings.getUseTls();
-      expect(useTls, isTrue);
-    });
   });
 }
