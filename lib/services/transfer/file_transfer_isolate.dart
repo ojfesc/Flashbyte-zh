@@ -21,6 +21,7 @@ import 'package:uuid/uuid.dart';
 // callbacks through every socket connection.
 final _sendingFileSizes = <String, int>{};
 final _resumeOffsets = <String, int>{};
+final _batchFileIds = <String>{};
 
 /// 读取源提前结束或大小不一致：重试同一个文件也不会变好，按永久失败处理。
 class _SourceReadException implements Exception {
@@ -480,6 +481,8 @@ void fileReceiverIsolate(List<Object> args) {
                     acceptedTransfers.contains(fileId),
                 shouldDeclineTransfer: (fileId) =>
                     declinedTransfers.contains(fileId),
+                resumeOffsetFor: (fileId) =>
+                    remoteResumeOffsets[fileId] ?? 0,
                 onPaused: (fileId) async {
                   final role = locallyPausedTransfers[fileId];
                   if (role == null) {
@@ -550,6 +553,7 @@ void fileReceiverIsolate(List<Object> args) {
             await core.sendSocketFrame(clientSocket, {
               'type': 'file_transfer_accept',
               'fileId': fileId,
+              'offset': _resumeOffsets[fileId] ?? 0,
             });
             toUiSendPort.send({
               'status': 'transfer_accepted',
@@ -678,16 +682,45 @@ void fileReceiverIsolate(List<Object> args) {
     } else if (command['command'] == 'accept_transfer') {
       final fileId = command['fileId'] as String?;
       if (fileId != null) {
-        acceptedTransfers.add(fileId);
-        declinedTransfers.remove(fileId);
-        await core.sendSocketFrame(clientSocket, {
-          'type': 'file_transfer_accept',
-          'fileId': fileId,
-          'offset': _resumeOffsets[fileId] ?? 0,
-        });
-        toUiSendPort.send({'status': 'transfer_accepted', 'fileId': fileId});
+        final targets = _batchFileIds.contains(fileId)
+            ? List<String>.of(_batchFileIds)
+            : <String>[fileId];
+        for (final target in targets) {
+          acceptedTransfers.add(target);
+          declinedTransfers.remove(target);
+          await core.sendSocketFrame(clientSocket, {
+            'type': 'file_transfer_accept',
+            'fileId': target,
+            'offset': _resumeOffsets[target] ?? 0,
+          });
+          toUiSendPort.send({
+            'status': 'transfer_accepted',
+            'fileId': target,
+          });
+        }
         return;
       }
+    } else if (command['command'] == 'accept_transfers') {
+      final rawIds = command['fileIds'];
+      if (rawIds is List) {
+        for (final rawId in rawIds) {
+          if (rawId is! String) {
+            continue;
+          }
+          acceptedTransfers.add(rawId);
+          declinedTransfers.remove(rawId);
+          await core.sendSocketFrame(clientSocket, {
+            'type': 'file_transfer_accept',
+            'fileId': rawId,
+            'offset': _resumeOffsets[rawId] ?? 0,
+          });
+          toUiSendPort.send({
+            'status': 'transfer_accepted',
+            'fileId': rawId,
+          });
+        }
+      }
+      return;
     } else if (command['command'] == 'decline_transfer') {
       final fileId = command['fileId'] as String?;
       if (fileId != null) {
@@ -759,6 +792,13 @@ void fileReceiverIsolate(List<Object> args) {
   });
 }
 
+/// Stable identifier for a resumable file transfer.
+///
+/// The sender and receiver must derive the same value for a file to resume.
+String _resumeKeyFor(String filePath, String fileName, int fileSize) {
+  return sha1.convert(utf8.encode('$filePath|$fileName|$fileSize')).toString();
+}
+
 Future<String?> _sendFileCommand(
   Map<String, dynamic> command,
   dynamic clientSocket,
@@ -814,9 +854,7 @@ Future<String?> _sendFileCommand(
     final fileName = fileHeader['name'] as String;
     final fileSize = fileHeader['size'] as int;
     _sendingFileSizes[fileId] = fileSize;
-    final resumeKey = sha1
-        .convert(utf8.encode('$filePath|$fileName|$fileSize'))
-        .toString();
+    final resumeKey = _resumeKeyFor(filePath, fileName, fileSize);
 
     await core.sendSocketFrame(clientSocket, {
       'type': 'file_offer',
@@ -989,12 +1027,14 @@ Future<String?> _sendBatchCommand(
   required bool Function(String fileId) shouldCancelTransfer,
   required bool Function(String fileId) shouldAcceptTransfer,
   required bool Function(String fileId) shouldDeclineTransfer,
+  required int Function(String fileId) resumeOffsetFor,
   Future<void> Function(String fileId)? onPaused,
 }) async {
   final fileEntries = <_FileEntry>[];
 
   for (final command in batch) {
     final filePath = command['filePath'] as String;
+    final displayName = command['displayName'] as String?;
 
     try {
       if (Platform.isAndroid && filePath.startsWith('content://')) {
@@ -1002,33 +1042,39 @@ Future<String?> _sendBatchCommand(
         if (source == null) {
           continue;
         }
+        final name = displayName ?? core.displayFileName(source.fileName);
+        final size = source.fileSize;
         fileEntries.add(
           _FileEntry(
             source: source,
             header: {
               'uuid': Uuid().v4(),
-              'name': core.displayFileName(source.fileName),
-              'size': source.fileSize,
+              'name': name,
+              'size': size,
             },
             filePath: filePath,
+            resumeKey: _resumeKeyFor(filePath, name, size),
           ),
         );
       } else {
         final fileToSend = File(filePath);
         final fileStats = await fileToSend.stat();
+        final name = displayName ?? core.displayFileName(filePath);
+        final size = fileStats.size;
         fileEntries.add(
           _FileEntry(
             source: _SendSource(
               file: fileToSend,
-              fileName: core.displayFileName(filePath),
-              fileSize: fileStats.size,
+              fileName: name,
+              fileSize: size,
             ),
             header: {
               'uuid': Uuid().v4(),
-              'name': core.displayFileName(filePath),
-              'size': fileStats.size,
+              'name': name,
+              'size': size,
             },
             filePath: filePath,
+            resumeKey: _resumeKeyFor(filePath, name, size),
           ),
         );
       }
@@ -1045,6 +1091,7 @@ Future<String?> _sendBatchCommand(
           'uuid': e.header['uuid'],
           'name': e.header['name'],
           'size': e.header['size'],
+          'resumeKey': e.resumeKey,
         },
       )
       .toList();
@@ -1082,6 +1129,7 @@ Future<String?> _sendBatchCommand(
 
     for (final entry in fileEntries) {
       final fileId = entry.header['uuid'] as String;
+      final fileSize = entry.header['size'] as int;
       final isFirst = entry == fileEntries.first;
       final isLast = entry == fileEntries.last;
 
@@ -1103,12 +1151,15 @@ Future<String?> _sendBatchCommand(
         continue;
       }
 
+      final startOffset = resumeOffsetFor(fileId).clamp(0, fileSize).toInt();
+
       toUiSendPort.send({
         'status': 'send_start',
         'fileId': fileId,
         'fileName': entry.header['name'],
         'fileSize': entry.header['size'],
         'filePath': entry.filePath,
+        'resumeOffset': startOffset,
         'pendingAcceptance': false,
         'isBatch': true,
       });
@@ -1118,6 +1169,8 @@ Future<String?> _sendBatchCommand(
         'uuid': fileId,
         'name': entry.header['name'],
         'size': entry.header['size'],
+        'offset': startOffset,
+        'resumeKey': entry.resumeKey,
       });
 
       var fileCancelled = false;
@@ -1127,7 +1180,7 @@ Future<String?> _sendBatchCommand(
           file: entry.source.file,
           chunks: entry.source.chunks,
           fileSize: entry.header['size'] as int,
-          startOffset: 0,
+          startOffset: startOffset,
           clientSocket: clientSocket,
           shouldCancel: shouldCancel,
           shouldPauseTransfer: shouldPauseTransfer,
@@ -1212,11 +1265,13 @@ class _FileEntry {
   final _SendSource source;
   final Map<String, dynamic> header;
   final String filePath;
+  final String resumeKey;
 
   const _FileEntry({
     required this.source,
     required this.header,
     required this.filePath,
+    required this.resumeKey,
   });
 }
 
@@ -1873,13 +1928,35 @@ void _handleSocketConnection(
       case 'file_batch':
         final files = headerJson['files'] as List<dynamic>?;
         if (files != null && files.isNotEmpty) {
-          final fileList = files.map((f) {
-            return <String, dynamic>{
-              'fileId': f['uuid'] as String,
-              'fileName': core.displayFileName(f['name'] as String),
-              'fileSize': f['size'] as int,
-            };
-          }).toList();
+          await _pendingReceiveCleanup.catchError((_) {});
+          final fileList = <Map<String, dynamic>>[];
+          for (final file in files) {
+            final map = file as Map;
+            final fileId = map['uuid'] as String;
+            final fileName = map['name'] as String;
+            final fileSize = map['size'] as int;
+            final resumeKey = map['resumeKey'] as String? ?? '';
+            var resumeOffset = 0;
+            if (resumeKey.isNotEmpty) {
+              resumeOffset = await _partialSizeFor(
+                configuredDownloadDirectory: getDownloadDirectory?.call(),
+                resumeKey: resumeKey,
+              );
+              resumeOffset = resumeOffset.clamp(0, fileSize).toInt();
+              if (resumeOffset > 0) {
+                _resumeOffsets[fileId] = resumeOffset;
+              }
+            }
+            fileList.add({
+              'fileId': fileId,
+              'fileName': core.displayFileName(fileName),
+              'fileSize': fileSize,
+              'resumeOffset': resumeOffset,
+            });
+          }
+          _batchFileIds
+            ..clear()
+            ..addAll(fileList.map((file) => file['fileId'] as String));
           toUiSendPort.send({
             'status': 'start',
             'files': fileList,
