@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:fast_file_picker/fast_file_picker.dart';
+import 'package:flashbyte/app/app_settings.dart';
 import 'package:flashbyte/l10n/app_localizations.dart';
-import 'package:flashbyte/services/security/trusted_devices_service.dart';
 import 'package:flashbyte/services/platform/android_document_service.dart';
 import 'package:flashbyte/services/platform/android_saf_service.dart';
 import 'package:flashbyte/services/transfer/socket_service.dart';
@@ -117,14 +117,7 @@ class _TcpChatPageState extends State<TcpChatPage> {
             if (fileId == null) break;
 
             if (message['pendingAcceptance'] == true) {
-              final senderFingerprint =
-                  SocketService.instance.connectedPeerInfo?['certFingerprint']
-                      as String?;
               _startSingleRequest(fileId);
-              if (TrustedDevicesService.instance.isTrusted(senderFingerprint)) {
-                SocketService.instance.acceptTransfer(fileId);
-                break;
-              }
               setState(() {
                 isSharingInProgress = true;
               });
@@ -139,6 +132,7 @@ class _TcpChatPageState extends State<TcpChatPage> {
                 clipboard: message['clipboard'] == true,
                 status: TransferStatus.pending,
               );
+              unawaited(_acceptIfAutoReceive(fileId));
               break;
             }
 
@@ -1773,6 +1767,18 @@ class _TcpChatPageState extends State<TcpChatPage> {
   }
 
   /// 会话页里直接收到批量请求（file_batch）时，为整批建卡片并等待“全部接收”。
+  Future<void> _acceptIfAutoReceive(String fileId) async {
+    if (await AppSettings.getAutoReceive()) {
+      SocketService.instance.acceptTransfer(fileId);
+    }
+  }
+
+  Future<void> _acceptBatchIfAutoReceive(List<String> fileIds) async {
+    if (await AppSettings.getAutoReceive()) {
+      SocketService.instance.acceptTransfers(fileIds);
+    }
+  }
+
   void _handleIncomingBatch(Map<String, dynamic> message) {
     final rawFiles = message['files'];
     if (rawFiles is! List || rawFiles.isEmpty) {
@@ -1789,9 +1795,6 @@ class _TcpChatPageState extends State<TcpChatPage> {
     }
 
     final fileIds = [for (final file in files) file['fileId'] as String];
-    final senderFingerprint = SocketService.instance
-        .connectedPeerInfo?['certFingerprint'] as String?;
-    final trusted = TrustedDevicesService.instance.isTrusted(senderFingerprint);
 
     setState(() {
       _requestFileIds = fileIds;
@@ -1812,9 +1815,7 @@ class _TcpChatPageState extends State<TcpChatPage> {
         onDecline: _declineAllRequest,
       );
     }
-    if (trusted) {
-      SocketService.instance.acceptTransfers(fileIds);
-    }
+    unawaited(_acceptBatchIfAutoReceive(fileIds));
   }
 
   /// 请求被拒绝或被取消：批量请求的第一个文件结束即视为整批结束。
