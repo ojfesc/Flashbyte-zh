@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:fast_file_picker/fast_file_picker.dart';
 import 'package:flashbyte/app/controllers/app_appearance_controller.dart';
 import 'package:flashbyte/app/controllers/app_locale_controller.dart';
-import 'package:flashbyte/app/controllers/app_motion_controller.dart';
 import 'package:flashbyte/services/platform/android_saf_service.dart';
 import 'package:flashbyte/app/app_settings.dart';
 import 'package:flashbyte/l10n/app_localizations.dart';
@@ -17,10 +16,14 @@ class SettingsPage extends StatefulWidget {
   final bool locked;
   final Future<void> Function()? onServerSettingsChanged;
 
+  /// 从“选择接收文件夹”弹窗进入时，把下载文件夹滚到屏幕底部并高亮。
+  final bool highlightDownloadFolder;
+
   const SettingsPage({
     super.key,
     this.locked = false,
     this.onServerSettingsChanged,
+    this.highlightDownloadFolder = false,
   });
 
   @override
@@ -30,8 +33,10 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   final AppAppearanceController _appearanceController =
       AppAppearanceController.instance;
-  final AppMotionController _motionController = AppMotionController.instance;
   final AppLocaleController _localeController = AppLocaleController.instance;
+
+  final GlobalKey _downloadFolderKey = GlobalKey();
+  bool _highlightDownloadFolder = false;
 
   bool _useTLS = true;
   bool _isLoading = true;
@@ -74,6 +79,27 @@ class _SettingsPageState extends State<SettingsPage> {
           AppSettings.formatDownloadDirectoryForDisplay(downloadDirectory);
       _isLoading = false;
     });
+    if (widget.highlightDownloadFolder) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _revealDownloadFolder();
+      });
+    }
+  }
+
+  void _revealDownloadFolder() {
+    if (!mounted) return;
+    final targetContext = _downloadFolderKey.currentContext;
+    if (targetContext != null) {
+      unawaited(
+        Scrollable.ensureVisible(
+          targetContext,
+          alignment: 1,
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    }
+    setState(() => _highlightDownloadFolder = true);
   }
 
   Future<void> _toggleTLS(bool value) async {
@@ -199,6 +225,9 @@ class _SettingsPageState extends State<SettingsPage> {
     if (widget.locked) {
       return;
     }
+    if (_highlightDownloadFolder) {
+      setState(() => _highlightDownloadFolder = false);
+    }
 
     if (Theme.of(context).platform == TargetPlatform.android) {
       final currentDirectory = await AppSettings.getDownloadDirectory();
@@ -264,16 +293,18 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() {});
   }
 
-  Future<void> _toggleAnimations(bool value) async {
-    await _motionController.setDisableAnimations(value);
+  Future<void> _setThemeMode(ThemeMode mode) async {
+    await _appearanceController.setThemeMode(mode);
     if (!mounted) return;
     setState(() {});
   }
 
-  Future<void> _toggleReceiveShapeAnimation(bool value) async {
-    await _motionController.setDisableReceiveShapeAnimation(value);
-    if (!mounted) return;
-    setState(() {});
+  String _themeLabel(AppLocalizations l10n, ThemeMode mode) {
+    return switch (mode) {
+      ThemeMode.light => l10n.themeLight,
+      ThemeMode.dark => l10n.themeDark,
+      ThemeMode.system => l10n.themeSystem,
+    };
   }
 
   Future<void> _setLanguage(String code) async {
@@ -313,37 +344,33 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
                 ListTile(
-                  title: Text(l10n.darkMode),
+                  title: Text(l10n.theme),
                   subtitle: Text(
-                    _appearanceController.isAmoled
-                        ? l10n.darkModeAmoledSubtitle
-                        : l10n.darkModeSubtitle,
+                    _themeLabel(l10n, _appearanceController.themeMode),
                   ),
-                  trailing: _SettingsToggle(
-                    value: _appearanceController.useDarkMode,
+                  trailing: DropdownButton<ThemeMode>(
+                    value: _appearanceController.themeMode,
                     onChanged: _appearanceController.isAmoled
                         ? null
-                        : (value) async {
-                            await _appearanceController.setUseDarkMode(value);
-                            if (!mounted) return;
-                            setState(() {});
+                        : (mode) {
+                            if (mode != null) {
+                              _setThemeMode(mode);
+                            }
                           },
-                  ),
-                ),
-                ListTile(
-                  title: Text(l10n.reduceAnimations),
-                  subtitle: Text(l10n.reduceAnimationsSubtitle),
-                  trailing: _SettingsToggle(
-                    value: _motionController.disableAnimations,
-                    onChanged: _toggleAnimations,
-                  ),
-                ),
-                ListTile(
-                  title: Text(l10n.staticReceiveShape),
-                  subtitle: Text(l10n.staticReceiveShapeSubtitle),
-                  trailing: _SettingsToggle(
-                    value: _motionController.disableReceiveShapeAnimation,
-                    onChanged: _toggleReceiveShapeAnimation,
+                    items: [
+                      DropdownMenuItem(
+                        value: ThemeMode.system,
+                        child: Text(l10n.themeSystem),
+                      ),
+                      DropdownMenuItem(
+                        value: ThemeMode.light,
+                        child: Text(l10n.themeLight),
+                      ),
+                      DropdownMenuItem(
+                        value: ThemeMode.dark,
+                        child: Text(l10n.themeDark),
+                      ),
+                    ],
                   ),
                 ),
                 ListTile(
@@ -497,53 +524,73 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      InkWell(
-                        onTap: widget.locked ? null : _pickDownloadDirectory,
-                        borderRadius: BorderRadius.circular(12),
-                        child: Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            border: Border.all(
-                              color: widget.locked
-                                  ? Theme.of(context).disabledColor
-                                  : Theme.of(context).colorScheme.outline,
+                      AnimatedContainer(
+                        key: _downloadFolderKey,
+                        duration: const Duration(milliseconds: 250),
+                        decoration: BoxDecoration(
+                          color: _highlightDownloadFolder
+                              ? Theme.of(context).colorScheme.primaryContainer
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(14),
+                          border: _highlightDownloadFolder
+                              ? Border.all(
+                                  color: Theme.of(context).colorScheme.primary,
+                                  width: 1.5,
+                                )
+                              : null,
+                        ),
+                        child: InkWell(
+                          onTap: widget.locked
+                              ? null
+                              : _pickDownloadDirectory,
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 12,
                             ),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  _downloadDirectoryDisplay.isEmpty
-                                      ? l10n.chooseDownloadFolderHint
-                                      : _downloadDirectoryDisplay.replaceAll(
-                                          '/',
-                                          '/\u200B',
-                                        ),
-                                  softWrap: true,
-                                  style: Theme.of(context).textTheme.bodyMedium
-                                      ?.copyWith(
-                                        color: widget.locked
-                                            ? Theme.of(
-                                                context,
-                                              ).disabledColor
-                                            : null,
-                                      ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Icon(
-                                Icons.folder_open_rounded,
+                            decoration: BoxDecoration(
+                              border: Border.all(
                                 color: widget.locked
                                     ? Theme.of(context).disabledColor
-                                    : Theme.of(context).colorScheme.primary,
+                                    : Theme.of(context).colorScheme.outline,
                               ),
-                            ],
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _downloadDirectoryDisplay.isEmpty
+                                        ? l10n.chooseDownloadFolderHint
+                                        : _downloadDirectoryDisplay.replaceAll(
+                                            '/',
+                                            '/\u200B',
+                                          ),
+                                    softWrap: true,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(
+                                          color: widget.locked
+                                              ? Theme.of(
+                                                  context,
+                                                ).disabledColor
+                                              : null,
+                                        ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Icon(
+                                  Icons.folder_open_rounded,
+                                  color: widget.locked
+                                      ? Theme.of(context).disabledColor
+                                      : Theme.of(context).colorScheme.primary,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
