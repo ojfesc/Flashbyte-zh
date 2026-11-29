@@ -19,14 +19,13 @@
 
 ## 特性
 
-- **TLS 加密**：可用加密连接发送文件，按证书指纹校验对端身份。
 - **跨平台**：Android、iOS、Windows、macOS、Linux 之间互传。
 - **局域网直连**：不依赖 Wi-Fi 接入，热点直连也可传输。
 - **无损、无大小限制**：按原始字节传输，支持任意类型与任意大小的文件。
-- **不经过外部服务器**：只使用本地网络建立 TCP 连接。
+- **不经过外部服务器**：只使用本地网络建立明文 TCP 连接。
 - **批量与续传**：多文件一次发起、一次批准，可整体暂停 / 继续 / 取消；中断后按已接收位置续传。
 - **多种发送入口**：文件、文件夹、粘贴板文本（接收端直接写回粘贴板）；桌面端还可以把文件直接拖进窗口。
-- **可信设备**：按证书指纹记住设备，之后自动接受其文件请求。
+- **自动接收**：可全局关闭确认页，收到文件请求后直接接收。
 - **中英双语**：跟随系统，或手动切换简体中文 / English。
 - **开源、不收集数据**：全部代码公开。
 
@@ -491,8 +490,6 @@ Flutter 会检测已连接设备（或要求选择一台），改动后热重载
 以下与上游 `3.1.4` 相同，本分支未改动行为：
 
 - 发现与传输协议：UDP 广播发现、TCP 长连接、帧格式与命令集
-- TLS 开关、证书指纹校验、首次连接时的身份交换
-- 可信设备列表（按证书指纹）、「始终接受来自…」
 - 设备名重置、接收端设备名编辑
 - Android 对 `content://` 只用 SAF 读取，普通路径直接读
 - 桌面端文件拖放：把文件拖进窗口即作为待发送列表（Windows / macOS / Linux）
@@ -536,7 +533,6 @@ Flutter 会检测已连接设备（或要求选择一台），改动后热重载
 - 写失败记忆：`isFrameWriterFailed` 让心跳立即失败，而不是等待一个永远不会成功的写
 - `packages/flashbyte_core/lib/utils/file_utils.dart`：文件名清洗（去掉路径分隔符防目录穿越、替换 Windows 非法字符、前缀 Windows 保留设备名、按 UTF-8 字节截断长度）
 - 发现服务：按来源地址限速（1 秒窗口 60 条）、设备列表上限 64、广播间隔 2 s → 5 s、严格校验 hello 字段、`stop` 系列串行化
-- `tls_identity_service.dart`：RSA 生成放进独立 isolate，首启不阻塞首帧；并发调用共享同一次生成
 - `socket_service.dart`：`stopConnectionGracefully` 超时兜底（4 s）；只有致命错误才结束会话状态；续传重连不发送 `transfer_cancelled`，避免对端丢弃临时文件
 - `device_discovery_service.dart` 与发送端：广播失败不再只捕获 `SocketException`，其它异常同样跳过并重试
 
@@ -648,7 +644,7 @@ Flutter 会检测已连接设备（或要求选择一台），改动后热重载
 | iOS / macOS | `ios/Runner.xcodeproj/project.pbxproj`、`ios/Runner/AppDelegate.swift`、`ios/Runner/Info.plist`、`macos/Runner.xcodeproj/project.pbxproj`、`macos/Runner/AppDelegate.swift`、`macos/Runner/Info.plist`、`macos/Runner/MainFlutterWindow.swift` |
 | Linux / Windows 窗口 | `linux/runner/my_application.cc`、`windows/runner/main.cpp`、`windows/runner/flutter_window.cpp` |
 | 界面与本地化 | `lib/main.dart`、`lib/app/app_settings.dart`、`lib/features/settings/settings_page.dart`、`lib/features/transfers/pages/file_selection_page.dart`、`lib/features/transfers/pages/incoming_transfer_offer_page.dart`、`lib/features/transfers/pages/outgoing_transfer_offer_page.dart`、`lib/features/transfers/pages/tcp_chat_page.dart`、`lib/features/transfers/widgets/transfer_widget.dart`、`lib/features/transfers/widgets/file_preview_widget.dart` |
-| 传输、发现与安全 | `lib/services/transfer/file_transfer_isolate.dart`、`lib/services/transfer/socket_service.dart`、`lib/services/discovery/device_discovery_service.dart`、`lib/services/security/tls_identity_service.dart` |
+| 传输、发现与安全 | `lib/services/transfer/file_transfer_isolate.dart`、`lib/services/transfer/socket_service.dart`、`lib/services/discovery/device_discovery_service.dart` |
 | `flashbyte_core` | `lib/protocol/frame_protocol.dart`、`lib/utils/file_utils.dart`、`lib/utils/utils.dart`、`lib/adapters/output_target_adapter.dart`、`lib/identity/device_identity.dart`、`lib/identity/identity.dart` |
 | 测试 | `packages/flashbyte_core/test/frame_protocol_test.dart`、`packages/flashbyte_core/test/file_utils_test.dart`、`packages/flashbyte_core/test/device_identity_test.dart`、`test/features/transfers/transfer_widget_test.dart` |
 
