@@ -7,7 +7,6 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flashbyte/services/platform/android_saf_service.dart';
-import 'package:flashbyte/services/platform/android_storage_service.dart';
 import 'package:flashbyte/services/security/tls_identity_service.dart';
 import 'package:flashbyte_core/flashbyte_core.dart' as core;
 
@@ -1617,9 +1616,15 @@ void _handleSocketConnection(
 
     // 粘贴板内容只在传输完整时写回，丢弃半截内容时不能触发 closeWriter。
     if (activeFileHeader?['clipboard'] != true) {
-      await target.closeWriter();
+      try {
+        await target.closeWriter();
+      } catch (_) {
+        // 写入已经失败时仍要继续删除临时内容。
+      }
     }
-    await target.deleteFile();
+    try {
+      await target.deleteFile();
+    } catch (_) {}
 
     activeOutputTarget = null;
     resetFrameState();
@@ -1629,9 +1634,15 @@ void _handleSocketConnection(
     final target = activeOutputTarget;
     if (target != null) {
       if (activeFileHeader?['clipboard'] != true) {
-        await target.closeWriter();
+        try {
+          await target.closeWriter();
+        } catch (_) {
+          // 取消时写入可能已经失败，删除步骤仍要执行。
+        }
       }
-      await target.deleteFile();
+      try {
+        await target.deleteFile();
+      } catch (_) {}
     }
 
     activeOutputTarget = null;
@@ -1836,6 +1847,8 @@ void _handleSocketConnection(
         final fileSize = headerJson['size'] as int?;
         if (fileId != null && fileName != null && fileSize != null) {
           final resumeKey = headerJson['resumeKey'] as String? ?? '';
+          // A previous connection may still be closing its partial document.
+          await _pendingReceiveCleanup.catchError((_) {});
           final resumeOffset = await _partialSizeFor(
             configuredDownloadDirectory: getDownloadDirectory?.call(),
             resumeKey: resumeKey,
@@ -1948,7 +1961,9 @@ void _handleSocketConnection(
     return core.OutputTarget.custom(
       fileName: fileName,
       filePath: '',
-      writeChunk: (chunk) => bytes.addAll(chunk),
+      writeChunk: (chunk) async {
+        bytes.addAll(chunk);
+      },
       closeWriter: () async {
         final text = utf8.decode(bytes, allowMalformed: true);
         await Clipboard.setData(ClipboardData(text: text));
@@ -1979,6 +1994,7 @@ void _handleSocketConnection(
     }
     // A previous connection may still be closing its partial file.
     await _pendingReceiveCleanup.catchError((_) {});
+    preservePartialOnDisconnect = !isClipboard;
     core.OutputTarget? fileTarget;
     if (isClipboard) {
       fileTarget = createClipboardOutputTarget(
@@ -1991,7 +2007,6 @@ void _handleSocketConnection(
           originalFileName: core.displayFileName(fileName),
           resumeKey: resumeKey,
           startOffset: startOffset,
-          totalBytes: fileSize,
           onWriteError: (e) {
             preservePartialOnDisconnect = false;
             connectionErrorSent = true;
@@ -2019,7 +2034,6 @@ void _handleSocketConnection(
     fileBytesLength = fileSize;
     isChunkedFileFrame = chunked;
     bytesWritten = startOffset;
-    preservePartialOnDisconnect = !isClipboard;
     lastProgressPercent = -1;
     stopwatch
       ..reset()
@@ -2059,6 +2073,11 @@ void _handleSocketConnection(
             : 'Could not save received file: ${e.toString()}',
       });
       stopwatch.stop();
+      try {
+        await target.deleteFile();
+      } catch (_) {
+        // 删除失败不影响把会话错误报出去。
+      }
       activeOutputTarget = null;
       resetFrameState();
       closeSocket();
@@ -2294,7 +2313,11 @@ void _handleSocketConnection(
           readBuffer.skipBytes(availableToDrain);
         } else {
           final chunk = readBuffer.tryReadBytes(availableToDrain)!;
-          target!.writeChunk(chunk);
+          try {
+            await target!.writeChunk(chunk);
+          } catch (_) {
+            return;
+          }
           bytesWritten += chunk.length;
           sendProgress();
         }
@@ -2325,7 +2348,11 @@ void _handleSocketConnection(
         if (chunk == null || chunk.isEmpty) {
           return;
         }
-        target!.writeChunk(chunk);
+        try {
+          await target!.writeChunk(chunk);
+        } catch (_) {
+          return;
+        }
         bytesWritten += chunk.length;
         sendProgress();
       }
@@ -2505,24 +2532,12 @@ Future<String> _resolveDownloadDirectory({String? commandDirectory}) async {
   return fallback.path;
 }
 
-/// Formats a byte count for error messages.
-String _formatByteCount(int bytes) {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  var value = bytes.toDouble();
-  var unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit++;
-  }
-  final text = unit == 0 ? value.toStringAsFixed(0) : value.toStringAsFixed(1);
-  return '$text ${units[unit]}';
-}
-
-/// Deletes partial files that were abandoned by earlier sessions.
+/// Deletes partial files and SAF partial documents left by earlier sessions.
 ///
-/// A partial file only survives a disconnect so the next connection can resume
-/// it. Files nobody resumed are otherwise never removed and keep occupying
-/// storage forever, so anything older than [_partialMaxAge] is deleted.
+/// A partial file or SAF document only survives a disconnect so the next
+/// connection can resume it. Files nobody resumed are otherwise never removed
+/// and keep occupying storage forever, so anything older than [_partialMaxAge]
+/// is deleted.
 const _partialMaxAge = Duration(days: 7);
 
 Future<void> _cleanupStalePartials({
@@ -2532,6 +2547,9 @@ Future<void> _cleanupStalePartials({
     final resolved = await _resolveDownloadDirectory(
       commandDirectory: configuredDownloadDirectory,
     );
+    if (Platform.isAndroid && AndroidSafService.isTreeUri(resolved)) {
+      await _cleanupStaleSafPartials(resolved);
+    }
     final directory = Directory(
       await _partialDirectoryForResolved(resolved),
     );
@@ -2559,6 +2577,30 @@ Future<void> _cleanupStalePartials({
   }
 }
 
+/// Deletes SAF partial documents left by transfers nobody resumed.
+Future<void> _cleanupStaleSafPartials(String directoryUri) async {
+  try {
+    final saf = Saf();
+    final entries = await saf.list(directoryUri);
+    final cutoff = DateTime.now()
+        .subtract(_partialMaxAge)
+        .millisecondsSinceEpoch;
+    for (final entry in entries) {
+      if (entry.isDir || !entry.name.startsWith('flashbyte_part_')) {
+        continue;
+      }
+      if (entry.lastModified <= 0 || entry.lastModified >= cutoff) {
+        continue;
+      }
+      try {
+        await saf.delete(entry.uri);
+      } catch (_) {}
+    }
+  } catch (_) {
+    // Cleanup is best effort and must never block a transfer.
+  }
+}
+
 String _resumeKeySegment(String value) {
   final trimmed = value.trim();
   if (trimmed.isEmpty) {
@@ -2572,6 +2614,17 @@ String _partialPathFor(String directory, String resumeKey) {
   return '$directory/${_resumeKeySegment(resumeKey)}.flashbytepart';
 }
 
+/// Name of the partial document kept inside a SAF tree.
+///
+/// A non-empty [resumeKey] gives a stable name; batch requests have no key, so
+/// they get a unique name and cannot resume from an earlier attempt.
+String _safPartialName(String resumeKey) {
+  final segment = resumeKey.isEmpty
+      ? Uuid().v4()
+      : _resumeKeySegment(resumeKey);
+  return 'flashbyte_part_$segment';
+}
+
 Future<String> _partialDirectoryForResolved(String resolvedDirectory) async {
   if (Platform.isAndroid) {
     final support = await getApplicationSupportDirectory();
@@ -2582,8 +2635,8 @@ Future<String> _partialDirectoryForResolved(String resolvedDirectory) async {
 
 /// Reads the number of already-received bytes for [resumeKey].
 ///
-/// The receiver writes into a regular partial file even when the final
-/// destination is a SAF tree, so this lookup works for both platforms.
+/// SAF targets keep the partial document in the destination tree; other
+/// targets keep a regular partial file.
 Future<int> _partialSizeFor({
   required String? configuredDownloadDirectory,
   required String resumeKey,
@@ -2594,6 +2647,17 @@ Future<int> _partialSizeFor({
   final resolved = await _resolveDownloadDirectory(
     commandDirectory: configuredDownloadDirectory,
   );
+  if (Platform.isAndroid && AndroidSafService.isTreeUri(resolved)) {
+    try {
+      final child = await Saf().child(resolved, [_safPartialName(resumeKey)]);
+      if (child == null || child.isDir) {
+        return 0;
+      }
+      return child.length;
+    } catch (_) {
+      return 0;
+    }
+  }
   final directory = await _partialDirectoryForResolved(resolved);
   final file = File(_partialPathFor(directory, resumeKey));
   try {
@@ -2606,15 +2670,14 @@ Future<int> _partialSizeFor({
 
 /// Creates a resumable output target.
 ///
-/// Data is always written to a regular partial file first. On success the
-/// partial file is renamed (regular destination) or streamed into the SAF tree
-/// and then deleted. That keeps append/resume independent of SAF capabilities.
+/// Non-SAF destinations use a regular partial file that is renamed on success.
+/// SAF destinations stream directly into a partial document inside the target
+/// tree and rename it on success, so no second local copy is needed.
 Future<core.OutputTarget> _createOutputTarget({
   required String? configuredDownloadDirectory,
   required String originalFileName,
   required String resumeKey,
   required int startOffset,
-  required int totalBytes,
   void Function(Object error)? onWriteError,
 }) async {
   var resolvedDirectory = await _resolveDownloadDirectory(
@@ -2651,17 +2714,14 @@ Future<core.OutputTarget> _createOutputTarget({
         'Download folder is no longer available. Select a new folder in Settings.',
       );
     }
-    // SAF 目标仍然先写应用存储的 partial，再复制进目录；提前检查空间，
-    // 避免大文件传到一半才因为内部存储写满而失败。
-    final availableBytes = await AndroidStorageService.availableBytes();
-    final requiredBytes = totalBytes - startOffset;
-    if (availableBytes != null && requiredBytes > availableBytes) {
-      throw Exception(
-        'Not enough free storage for this file '
-        '(${_formatByteCount(requiredBytes)} needed, '
-        '${_formatByteCount(availableBytes)} available).',
-      );
-    }
+    return _createSafOutputTarget(
+      saf: saf,
+      directoryUri: resolvedDirectory,
+      originalFileName: safeOriginalName,
+      resumeKey: resumeKey,
+      startOffset: startOffset,
+      onWriteError: onWriteError,
+    );
   }
 
   final partialDirectory = await _partialDirectoryForResolved(
@@ -2696,35 +2756,12 @@ Future<core.OutputTarget> _createOutputTarget({
     sink.done.then((_) {}, onError: onWriteError);
   }
 
-  final finalName = usesSaf
-      ? await _generateSafUniqueFileName(
-          saf: Saf(),
-          directoryUri: resolvedDirectory,
-          originalFileName: safeOriginalName,
-        )
-      : core.generateUniqueFileName(resolvedDirectory, safeOriginalName);
+  final finalName = core.generateUniqueFileName(
+    resolvedDirectory,
+    safeOriginalName,
+  );
 
   Future<void> finalize() async {
-    if (usesSaf) {
-      final saf = Saf();
-      final entity = await saf.writeFileStream(
-        resolvedDirectory,
-        finalName,
-        'application/octet-stream',
-        partialFile.openRead(),
-      );
-      final stat = await saf.stat(entity.uri);
-      final expected = await partialFile.length();
-      if (stat == null || stat.length != expected) {
-        try {
-          await saf.delete(entity.uri);
-        } catch (_) {}
-        throw Exception('Could not save received file.');
-      }
-      await partialFile.delete();
-      return;
-    }
-
     final finalFile = File('$resolvedDirectory/$finalName');
     try {
       await partialFile.rename(finalFile.path);
@@ -2739,11 +2776,15 @@ Future<core.OutputTarget> _createOutputTarget({
   return core.OutputTarget.custom(
     fileName: finalName,
     filePath: '$resolvedDirectory/$finalName',
-    writeChunk: (data) => sink.add(data),
+    writeChunk: (data) async {
+      sink.add(data);
+    },
     closeWriter: () => sink.close(),
     finalizeFile: finalize,
     deleteFile: () async {
-      await sink.close();
+      try {
+        await sink.close();
+      } catch (_) {}
       try {
         if (await partialFile.exists()) {
           await partialFile.delete();
@@ -2751,6 +2792,232 @@ Future<core.OutputTarget> _createOutputTarget({
       } catch (_) {}
     },
   );
+}
+
+/// Streams incoming chunks into a partial document inside [directoryUri].
+///
+/// The partial document is named from [resumeKey], so a later offer finds the
+/// same file and resumes from its length. On success it is renamed to the final
+/// name; a failed or disconnected transfer leaves it in place for resume.
+Future<core.OutputTarget> _createSafOutputTarget({
+  required Saf saf,
+  required String directoryUri,
+  required String originalFileName,
+  required String resumeKey,
+  required int startOffset,
+  void Function(Object error)? onWriteError,
+}) async {
+  final tempName = _safPartialName(resumeKey);
+  var existing = await saf.child(directoryUri, [tempName]);
+  if (existing != null && existing.isDir) {
+    throw Exception('SAF partial path is a directory.');
+  }
+  var existingSize = existing?.length ?? 0;
+  if (startOffset == 0 && existing != null) {
+    await saf.delete(existing.uri);
+    existing = null;
+    existingSize = 0;
+  }
+  if (existingSize < startOffset) {
+    throw Exception(
+      'SAF partial is shorter than the requested resume offset '
+      '($existingSize < $startOffset).',
+    );
+  }
+  if (existingSize > startOffset) {
+    throw Exception(
+      'SAF partial is larger than the requested resume offset. '
+      'Delete it and retry.',
+    );
+  }
+
+  final finalName = await _generateSafUniqueFileName(
+    saf: saf,
+    directoryUri: directoryUri,
+    originalFileName: originalFileName,
+  );
+
+  final gate = _SafBackpressureGate();
+  final writeFuture = saf.writeFileStream(
+    directoryUri,
+    tempName,
+    'application/octet-stream',
+    gate.stream,
+    append: startOffset > 0,
+  );
+
+  SafDocumentFile? tempDocument;
+  String? finalizedUri;
+  Object? writeError;
+
+  unawaited(
+    writeFuture.then(
+      (document) {
+        tempDocument = document;
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        writeError = error;
+        gate.fail(error);
+        onWriteError?.call(error);
+      },
+    ),
+  );
+
+  return core.OutputTarget.custom(
+    fileName: finalName,
+    filePath: '$directoryUri/$finalName',
+    writeChunk: (data) async {
+      if (writeError != null) {
+        return;
+      }
+      await gate.write(data);
+    },
+    closeWriter: () async {
+      try {
+        await gate.close();
+      } catch (_) {}
+      tempDocument = await writeFuture;
+    },
+    finalizeFile: () async {
+      final document = tempDocument;
+      if (document == null) {
+        throw Exception('SAF temporary document is missing.');
+      }
+      final renamed = await saf.rename(document.uri, finalName);
+      finalizedUri = renamed.uri;
+    },
+    deleteFile: () async {
+      gate.abort();
+      try {
+        await gate.close();
+      } catch (_) {}
+      try {
+        await writeFuture;
+      } catch (_) {}
+      var uri = finalizedUri ?? tempDocument?.uri ?? existing?.uri;
+      if (uri == null) {
+        try {
+          uri = (await saf.child(directoryUri, [tempName]))?.uri;
+        } catch (_) {}
+      }
+      if (uri != null) {
+        try {
+          await saf.delete(uri);
+        } catch (_) {}
+      }
+    },
+  );
+}
+
+/// Couples the socket receive loop to the SAF write stream.
+///
+/// The native writer consumes one chunk at a time. [write] waits until the
+/// stream consumer is ready for the next chunk, so a slow provider cannot make
+/// the isolate buffer the whole file in memory.
+class _SafBackpressureGate {
+  _SafBackpressureGate() {
+    _controller.onPause = _onPause;
+    _controller.onResume = _onResume;
+  }
+
+  final StreamController<List<int>> _controller =
+      StreamController<List<int>>(sync: true);
+
+  Stream<List<int>> get stream => _controller.stream;
+
+  bool _paused = false;
+  bool _closed = false;
+  Object? _error;
+  Completer<void>? _pauseWaiter;
+  Completer<void>? _resumeWaiter;
+  Future<void>? _closeFuture;
+
+  /// Platform messages stay well below the binder transaction limit.
+  static const int _maxChunkBytes = 256 * 1024;
+
+  Future<void> write(Uint8List data) async {
+    if (data.isEmpty || _closed || _error != null) {
+      return;
+    }
+    for (var offset = 0; offset < data.length; offset += _maxChunkBytes) {
+      final end = min(offset + _maxChunkBytes, data.length);
+      final piece = offset == 0 && end == data.length
+          ? data
+          : Uint8List.sublistView(data, offset, end);
+      await _writePiece(piece);
+      if (_closed || _error != null) {
+        return;
+      }
+    }
+  }
+
+  Future<void> _writePiece(Uint8List data) async {
+    if (_closed || _error != null) {
+      return;
+    }
+    if (_paused) {
+      _resumeWaiter ??= Completer<void>();
+      await _resumeWaiter!.future.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () {},
+      );
+    }
+    if (_closed || _error != null) {
+      return;
+    }
+
+    final pause = Completer<void>();
+    _pauseWaiter = pause;
+    try {
+      _controller.add(data);
+    } catch (error) {
+      _error = error;
+      _releaseWaiters();
+      return;
+    }
+    await pause.future.timeout(
+      const Duration(seconds: 5),
+      onTimeout: () {},
+    );
+    if (identical(_pauseWaiter, pause)) {
+      _pauseWaiter = null;
+    }
+  }
+
+  Future<void> close() {
+    _closed = true;
+    _releaseWaiters();
+    return _closeFuture ??= _controller.close();
+  }
+
+  void fail(Object error) {
+    _error = error;
+    _releaseWaiters();
+  }
+
+  void abort() {
+    _closed = true;
+    _releaseWaiters();
+  }
+
+  void _onPause() {
+    _paused = true;
+    _pauseWaiter?.complete();
+    _pauseWaiter = null;
+  }
+
+  void _onResume() {
+    _paused = false;
+    _resumeWaiter?.complete();
+    _resumeWaiter = null;
+  }
+
+  void _releaseWaiters() {
+    _pauseWaiter?.complete();
+    _pauseWaiter = null;
+    _resumeWaiter?.complete();
+    _resumeWaiter = null;
+  }
 }
 
 /// Verifies [directory] accepts file creation by round-tripping a probe file.
