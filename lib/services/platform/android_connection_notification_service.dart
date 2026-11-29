@@ -8,8 +8,9 @@ import 'package:flashbyte/app/controllers/app_locale_controller.dart';
 import 'package:flashbyte/services/platform/transfer_foreground_service.dart';
 import 'package:flashbyte/services/transfer/socket_service.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
-class AndroidConnectionNotificationService {
+class AndroidConnectionNotificationService with WidgetsBindingObserver {
   AndroidConnectionNotificationService._();
 
   static final AndroidConnectionNotificationService instance =
@@ -61,6 +62,15 @@ class AndroidConnectionNotificationService {
   DateTime? _lastProgressNotificationUpdate;
   bool _initialized = false;
 
+  /// Set when Android rejects a foreground-service start because the app is in
+  /// the background. The start is retried when the app becomes visible again.
+  bool _foregroundServiceStartPending = false;
+  bool _foregroundServiceStartInFlight = false;
+
+  /// Keeps the foreground service alive between accepting an offer and the
+  /// first transfer message, so the accept path cannot stop it in between.
+  bool _foregroundServiceKeepAlive = false;
+
   /// 缓存的应用语言代码，用于通知文本本地化。
   String _languageCode = 'system';
 
@@ -70,6 +80,7 @@ class AndroidConnectionNotificationService {
 
     if (!Platform.isAndroid) return;
 
+    WidgetsBinding.instance.addObserver(this);
     _languageCode = await AppSettings.getLanguage();
     AppLocaleController.instance.addListener(_syncLanguage);
 
@@ -98,6 +109,61 @@ class AndroidConnectionNotificationService {
     if (code == 'zh') return zh;
     if (code == 'en') return en;
     return Platform.localeName.toLowerCase().startsWith('zh') ? zh : en;
+  }
+
+  /// Whether a queued or running transfer needs the foreground service.
+  bool get _foregroundServiceNeeded =>
+      _activeTransfers.isNotEmpty ||
+      _activeBatchIds.isNotEmpty ||
+      _pendingOffers.isNotEmpty ||
+      _foregroundServiceKeepAlive;
+
+  /// Starts the foreground service while a transfer is queued or running and
+  /// stops it once nothing is left to keep alive.
+  void _syncForegroundService() {
+    if (!Platform.isAndroid) return;
+    if (_foregroundServiceNeeded) {
+      unawaited(_ensureForegroundService());
+      return;
+    }
+    _foregroundServiceStartPending = false;
+    unawaited(TransferForegroundService.stop());
+  }
+
+  /// Attempts a foreground-service start and remembers a rejected background
+  /// start so it can be retried from [didChangeAppLifecycleState].
+  Future<void> _ensureForegroundService() async {
+    if (!Platform.isAndroid ||
+        _foregroundServiceStartInFlight ||
+        !_foregroundServiceNeeded) {
+      return;
+    }
+    _foregroundServiceStartInFlight = true;
+    try {
+      final started = await TransferForegroundService.start();
+      if (!started) {
+        if (_foregroundServiceNeeded) {
+          _foregroundServiceStartPending = true;
+          debugPrint('[FGS] start rejected; retrying when app resumes');
+        }
+        return;
+      }
+      _foregroundServiceStartPending = false;
+      if (!_foregroundServiceNeeded) {
+        await TransferForegroundService.stop();
+      }
+    } finally {
+      _foregroundServiceStartInFlight = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _foregroundServiceStartPending &&
+        _foregroundServiceNeeded) {
+      unawaited(_ensureForegroundService());
+    }
   }
 
   Future<void> handleNotificationAction(ReceivedAction receivedAction) async {
@@ -325,9 +391,10 @@ class AndroidConnectionNotificationService {
     _pendingBatchIds.clear();
     _activeBatchIds.clear();
     _progressFocusFileId = null;
+    _foregroundServiceKeepAlive = false;
     _progressNotificationTimer?.cancel();
     _progressNotificationTimer = null;
-    unawaited(TransferForegroundService.stop());
+    _syncForegroundService();
     unawaited(AwesomeNotifications().cancel(_progressNotificationId));
     unawaited(AwesomeNotifications().cancel(_offerNotificationId));
     unawaited(AwesomeNotifications().cancel(_foregroundServiceId));
@@ -486,10 +553,14 @@ class AndroidConnectionNotificationService {
       progress: 0,
     );
 
-    if (_pendingOffers.contains(fileId)) return;
+    _foregroundServiceKeepAlive = false;
+    if (_pendingOffers.contains(fileId)) {
+      _syncForegroundService();
+      return;
+    }
 
-    // 有文件真正开始传输时才占用前台服务，传输结束或断开后释放。
-    unawaited(TransferForegroundService.start());
+    // 传输开始后保持前台服务，结束后再释放。
+    _syncForegroundService();
     _progressFocusFileId = fileId;
     unawaited(_showConnectionNotification());
     _scheduleProgressNotificationUpdate(force: true);
@@ -536,9 +607,11 @@ class AndroidConnectionNotificationService {
       _activeTransfers.clear();
       _pausedTransfers.clear();
       _progressFocusFileId = null;
+      _activeBatchIds.clear();
     } else {
       _activeTransfers.remove(fileId);
       _pausedTransfers.remove(fileId);
+      _activeBatchIds.remove(fileId);
       _finishedTransfers.add(fileId);
       if (_progressFocusFileId == fileId) {
         _progressFocusFileId = null;
@@ -546,10 +619,9 @@ class AndroidConnectionNotificationService {
     }
 
     if (_activeTransfers.isEmpty) {
-      _activeBatchIds.clear();
       _progressNotificationTimer?.cancel();
       _progressNotificationTimer = null;
-      unawaited(TransferForegroundService.stop());
+      _syncForegroundService();
       unawaited(AwesomeNotifications().cancel(_progressNotificationId));
       unawaited(_showConnectionNotification());
       // 本次请求结束，清掉批量标记，下一请求重新记录。
@@ -572,6 +644,7 @@ class AndroidConnectionNotificationService {
     if (message['isBatch'] == true && !_pendingBatchIds.contains(fileId)) {
       _pendingBatchIds.add(fileId);
     }
+    _syncForegroundService();
     final body = _pendingBatchIds.length > 1
         ? _t(
             '${_pendingBatchIds.length} files',
@@ -610,6 +683,7 @@ class AndroidConnectionNotificationService {
     if (fileId == null) return;
 
     _pendingOffers.add(fileId);
+    _syncForegroundService();
 
     unawaited(
       AwesomeNotifications().createNotification(
@@ -659,6 +733,7 @@ class AndroidConnectionNotificationService {
     _pendingBatchIds
       ..clear()
       ..addAll(fileIds);
+    _syncForegroundService();
 
     unawaited(
       AwesomeNotifications().createNotification(
@@ -692,22 +767,37 @@ class AndroidConnectionNotificationService {
   }
 
   void _handleOfferResolved(Map<String, dynamic> message) {
+    final status = message['status'];
     final fileId = message['fileId'] as String?;
     if (fileId != null) {
       _pendingOffers.remove(fileId);
     }
+    if (status == 'transfer_accepted') {
+      _foregroundServiceKeepAlive = true;
+    } else if (status == 'transfer_declined' ||
+        status == 'transfer_cancelled') {
+      _foregroundServiceKeepAlive = false;
+    }
     if (_pendingOffers.isEmpty) {
       unawaited(AwesomeNotifications().cancel(_offerNotificationId));
     }
+    _syncForegroundService();
   }
 
   /// 请求被接受/拒绝/取消时同步通知状态；批量请求的首个文件结束时清整组。
   void _resolveOffer(Map<String, dynamic> message) {
     final fileId = message['fileId'] as String?;
+    final accepted = message['status'] == 'transfer_accepted';
+    if (accepted) {
+      _foregroundServiceKeepAlive = true;
+    } else if (message['status'] == 'transfer_declined' ||
+        message['status'] == 'transfer_cancelled') {
+      _foregroundServiceKeepAlive = false;
+    }
     if (fileId != null &&
         _pendingBatchIds.isNotEmpty &&
         fileId == _pendingBatchIds.first) {
-      if (message['status'] == 'transfer_accepted') {
+      if (accepted) {
         _activeBatchIds
           ..clear()
           ..addAll(_pendingBatchIds);
@@ -729,6 +819,7 @@ class AndroidConnectionNotificationService {
     if (_pendingOffers.isEmpty) {
       unawaited(AwesomeNotifications().cancel(_offerNotificationId));
     }
+    _syncForegroundService();
   }
 
   /// 接受/拒绝的目标：批量请求取首个文件，普通请求取最早的一条。
@@ -741,12 +832,15 @@ class AndroidConnectionNotificationService {
   void _handleOfferCancelledBySender() {
     _pendingOffers.clear();
     _pendingBatchIds.clear();
+    _foregroundServiceKeepAlive = false;
     unawaited(AwesomeNotifications().cancel(_offerNotificationId));
+    _syncForegroundService();
   }
 
   void _acceptPendingOffer() {
     final fileId = _nextPendingOfferId();
     if (fileId == null) return;
+    _foregroundServiceKeepAlive = true;
     SocketService.instance.acceptTransfer(fileId);
     if (_pendingBatchIds.isNotEmpty) {
       _activeBatchIds
@@ -759,6 +853,7 @@ class AndroidConnectionNotificationService {
   void _declinePendingOffer() {
     final fileId = _nextPendingOfferId();
     if (fileId == null) return;
+    _foregroundServiceKeepAlive = false;
     // 批量请求逐个拒绝，对端才能把整批待批准状态清掉。
     final targets = _pendingBatchIds.isNotEmpty
         ? List<String>.of(_pendingBatchIds)
@@ -773,6 +868,7 @@ class AndroidConnectionNotificationService {
   void _cancelPendingOffer() {
     if (_pendingOffers.isEmpty) return;
 
+    _foregroundServiceKeepAlive = false;
     // 取消要落到发送队列：只结束请求协商时，发送方仍会停在等待同意的循环里，
     // 接收方之后接受仍会开始传输。逐个文件取消传输后，隔离区会标记已取消、
     // 通知接收方，并把 transfer_cancelled 推给界面。
@@ -896,6 +992,7 @@ class AndroidConnectionNotificationService {
   }
 
   Future<void> dispose() async {
+    WidgetsBinding.instance.removeObserver(this);
     _progressNotificationTimer?.cancel();
     AppLocaleController.instance.removeListener(_syncLanguage);
     await _connectionSubscription?.cancel();
