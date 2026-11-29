@@ -4,7 +4,6 @@ import 'dart:isolate';
 
 import 'package:flutter/services.dart';
 import 'package:flashbyte/app/app_settings.dart';
-import 'package:flashbyte/services/security/tls_identity_service.dart';
 import 'package:flashbyte/services/transfer/file_transfer_isolate.dart';
 
 typedef IsolateMessage = Map<String, dynamic>;
@@ -40,7 +39,6 @@ class SocketService {
   Stream<bool> get connectionStatusStream => _connectionStatusController.stream;
   bool get isRunning => _receiverIsolate != null;
   bool get isHosting => _hostIsListening;
-  bool get isSecureHosting => _hostIsListening && _hostUsesTls;
   bool get hasEstablishedConnection => _hasEstablishedConnection;
   /// Whether the current isolate is a client session (this device is sending).
   ///
@@ -72,42 +70,23 @@ class SocketService {
 
   bool _hasEstablishedConnection = false;
   bool _hostIsListening = false;
-  bool _hostUsesTls = false;
   bool _isClientMode = false;
 
   Future<void> startHost(
     String host, {
     int port = 8050,
-    bool useTLS = false,
   }) async {
     await _runLifecycleOperation(
-      () => _startIsolate(
-        mode: 'host',
-        host: host,
-        port: port,
-        useTLS: useTLS,
-      ),
+      () => _startIsolate(mode: 'host', host: host, port: port),
     );
   }
 
   Future<void> connectToHost(
     String host, {
     int port = 8050,
-    bool useTLS = false,
-    String? trustedCertificatePem,
-    String? expectedCertificateFingerprint,
-    String? trustedPeerId,
   }) async {
     await _runLifecycleOperation(
-      () => _startIsolate(
-        mode: 'client',
-        host: host,
-        port: port,
-        useTLS: useTLS,
-        trustedCertificatePem: trustedCertificatePem,
-        expectedCertificateFingerprint: expectedCertificateFingerprint,
-        trustedPeerId: trustedPeerId,
-      ),
+      () => _startIsolate(mode: 'client', host: host, port: port),
     );
   }
 
@@ -135,10 +114,6 @@ class SocketService {
     required String mode,
     String? host,
     required int port,
-    bool useTLS = false,
-    String? trustedCertificatePem,
-    String? expectedCertificateFingerprint,
-    String? trustedPeerId,
   }) async {
     if (mode == 'client') {
       // A reconnect must not send the graceful "transfer_cancelled"
@@ -151,49 +126,15 @@ class SocketService {
     }
     final generation = _connectionGeneration;
     _isClientMode = mode == 'client';
-    _hostUsesTls = mode == 'host' && useTLS;
     _disconnectRequested = false;
     _transferStartMessages.clear();
     _transferLatestMessages.clear();
     _connectedPeerInfo = null;
     _setConnectionEstablished(false);
 
-    String? certPath;
-    String? keyPath;
-    String? certificateFingerprint;
-    String? trustedCertPath;
     final downloadDirectory = await AppSettings.getDownloadDirectory();
     final deviceName = await AppSettings.getDeviceName();
     final autoReceive = await AppSettings.getAutoReceive();
-
-    // Always load the device identity so peer_info carries this device's
-    // certificate fingerprint for TLS verification and peer display.
-    {
-      final identity = await TlsIdentityService.getOrCreateIdentity();
-      certificateFingerprint = identity.fingerprint;
-      if (useTLS) {
-        certPath = identity.certificatePath;
-        keyPath = identity.privateKeyPath;
-
-        if (mode == 'client') {
-          if (expectedCertificateFingerprint == null ||
-              expectedCertificateFingerprint.trim().isEmpty) {
-            throw Exception(
-              'TLS requires a discovered receiver certificate. Select the receiver from discovery and try again.',
-            );
-          }
-
-          if (trustedCertificatePem != null &&
-              trustedCertificatePem.trim().isNotEmpty) {
-            trustedCertPath =
-                await TlsIdentityService.writeTrustedPeerCertificate(
-                  peerId: trustedPeerId ?? host ?? 'peer',
-                  certificatePem: trustedCertificatePem,
-                );
-          }
-        }
-      }
-    }
 
     final completer = Completer<SendPort>();
     final hostingCompleter = Completer<void>();
@@ -281,12 +222,6 @@ class SocketService {
       'mode': mode,
       'host': host,
       'port': port,
-      'useTLS': useTLS,
-      'certPath': certPath,
-      'keyPath': keyPath,
-      'certificateFingerprint': certificateFingerprint,
-      'trustedCertPath': trustedCertPath,
-      'expectedCertificateFingerprint': expectedCertificateFingerprint,
       'downloadDirectory': downloadDirectory,
       'deviceName': deviceName,
       'autoReceive': autoReceive,
@@ -506,7 +441,6 @@ class SocketService {
     _streamSubscription = null;
     _uiReceivePort = null;
     _hostIsListening = false;
-    _hostUsesTls = false;
     _isClientMode = false;
     _disconnectRequested = false;
   }
