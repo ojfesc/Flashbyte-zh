@@ -25,6 +25,7 @@ class AppSettings {
   static const String deviceNameKey = 'deviceName';
   static const String deviceIdKey = 'deviceId';
   static const String languageKey = 'language';
+  static const String autoReceiveKey = 'autoReceive';
   static const String defaultLanguageCode = 'system';
   static const int defaultPort = 8050;
   static const String defaultPrimaryColorName = 'green';
@@ -201,6 +202,16 @@ class AppSettings {
   static Future<void> setLanguage(String code) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(languageKey, code);
+  }
+
+  static Future<bool> getAutoReceive() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(autoReceiveKey) ?? false;
+  }
+
+  static Future<void> setAutoReceive(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(autoReceiveKey, value);
   }
 
   static Future<String> getThemeMode() async {
