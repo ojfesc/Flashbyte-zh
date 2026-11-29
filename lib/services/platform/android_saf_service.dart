@@ -72,24 +72,6 @@ class AndroidSafService {
     );
   }
 
-  /// Ensures the selected folder has a dedicated `Flashbyte` child folder.
-  ///
-  /// Selecting Download creates Download/Flashbyte; selecting Flashbyte itself
-  /// keeps it. The returned URI is a tree-scoped document URI and can be used
-  /// as a SAF directory target.
-  static Future<String> ensureFlashbyteDirectory(String treeUri) async {
-    final saf = Saf();
-    final picked = await saf.stat(treeUri);
-    if (picked == null || !picked.isDir) {
-      throw Exception('Selected folder is no longer available.');
-    }
-    if (picked.name.toLowerCase() == 'flashbyte') {
-      return picked.uri;
-    }
-    final child = await saf.mkdirp(picked.uri, ['Flashbyte']);
-    return child.uri;
-  }
-
   /// 递归列出 SAF 目录树下的所有文件。
   ///
   /// 返回 (显示名, content:// 文档 URI)：SAF 目录没有文件系统路径，
