@@ -1,6 +1,4 @@
 import 'package:flashbyte/l10n/app_localizations.dart';
-import 'package:flashbyte/navigation/hero_dialog_route.dart';
-import 'package:flashbyte/features/transfers/widgets/file_preview_widget.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:heroine/heroine.dart';
@@ -110,10 +108,6 @@ class TransferWidget extends StatelessWidget {
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadiusGeometry.circular(13),
                 ),
-                onTap: () {
-                  if (isCancelled || isPending || isQueued || clipboard) return;
-                  openFilePreview(context);
-                },
                 contentPadding: EdgeInsets.symmetric(
                   vertical: 10,
                   horizontal: 20,
@@ -263,29 +257,6 @@ class TransferWidget extends StatelessWidget {
       motion: Motion.smoothSpring(),
       tag: uuid,
       child: card,
-    );
-  }
-
-  void openFilePreview(BuildContext context) {
-    if (clipboard) {
-      return;
-    }
-    Navigator.push(
-      context,
-      HeroDialogRoute(
-        heroTag: uuid,
-        heroChild: FilePreviewWidget(
-          uuid: uuid,
-          filePath: filePath,
-          fileName: fileName,
-          fileSize: fileSize,
-          initialTransferProgress: status == TransferStatus.completed
-              ? 1
-              : value?.value ?? 0,
-          isTransferComplete: status == TransferStatus.completed,
-          isTransferCancelled: status == TransferStatus.cancelled,
-        ),
-      ),
     );
   }
 }
