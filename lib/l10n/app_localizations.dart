@@ -123,16 +123,10 @@ class AppLocalizations {
   String get disconnectBeforeFolder => isZh
       ? '更改目标文件夹前请断开连接。'
       : 'Disconnect before changing the destination folder.';
-  String get trustedDevices => isZh ? '受信任的设备' : 'Trusted devices';
-  String get trustedDevicesDescription => isZh
-      ? '标记为受信任的发送方在发送文件时会自动接受。'
-      : 'Senders marked as trusted are automatically accepted when they send files.';
-  String get noTrustedDevices => isZh ? '无受信任设备' : 'No trusted devices';
-  String get noTrustedDevicesSubtitle => isZh
-      ? '在接收文件界面勾选“始终接受来自…的文件”以信任发送方。'
-      : 'Check “Always accept files from…” on the incoming files screen to trust a sender.';
-  String get removeTrustedDevice =>
-      isZh ? '从受信任设备中移除' : 'Remove from trusted devices';
+  String get autoReceive => isZh ? '自动接收' : 'Auto receive';
+  String get autoReceiveSubtitle => isZh
+      ? '收到文件请求时直接接收，双方都不显示确认页。'
+      : 'Accept incoming files immediately without showing approval pages on either device.';
 
   // 设置页 - 对话框与提示
   String get tlsDialogTitle => isZh ? 'TLS 加密' : 'TLS Encryption';
@@ -259,7 +253,6 @@ class AppLocalizations {
   String get incomingFiles => isZh ? '接收文件' : 'Incoming files';
   String get devices => isZh ? '设备' : 'Devices';
   String get sender => isZh ? '发送方' : 'Sender';
-  String get thisDevice => isZh ? '此设备' : 'This device';
   String get requestedFile => isZh ? '请求的文件' : 'Requested file';
   String get requestedFiles => isZh ? '请求的文件' : 'Requested files';
   String get approveIncomingFile => isZh ? '批准接收文件' : 'Approve incoming file';
@@ -270,12 +263,6 @@ class AppLocalizations {
   String reviewSenderAndNFiles(int count) => isZh
       ? '保存前请查看发送方和 $count 个文件。'
       : 'Review the sender and $count files before saving them here.';
-  String alwaysAcceptFilesFrom(String name) =>
-      isZh ? '始终接受来自 $name 的文件' : 'Always accept files from $name';
-  String get skipApproval => isZh
-      ? '跳过此设备的批准界面。'
-      : 'Skip this approval screen for this device.';
-  String get acceptAndReceive => isZh ? '接受并接收' : 'Accept and receive';
   String get decline => isZh ? '拒绝' : 'Decline';
   String get declineFiles => isZh ? '拒绝文件' : 'Decline files';
   String get senderCancelledTransfer =>
@@ -293,14 +280,10 @@ class AppLocalizations {
       : 'The connection ended before a decision was made.';
   String get desktopOrLaptop => isZh ? '桌面或笔记本电脑' : 'Desktop or laptop';
   String get phone => isZh ? '手机' : 'Phone';
-  String get secureRequest => isZh ? '安全请求' : 'Secure request';
-  String get unencryptedRequest => isZh ? '未加密请求' : 'Unencrypted request';
   String get tlsEnabled => isZh ? '已启用 TLS' : 'TLS enabled';
   String get unencrypted => isZh ? '未加密' : 'Unencrypted';
   String portLabel(int port) => isZh ? '端口 $port' : 'Port $port';
   String get addressPending => isZh ? '地址待定' : 'Address pending';
-  String get localReceiverLabel => isZh ? '本地接收方' : 'Local receiver';
-  String get localSenderLabel => isZh ? '本地发送方' : 'Local sender';
 
   // 发送请求页
   String get sendingFiles => isZh ? '正在发送文件' : 'Sending files';
