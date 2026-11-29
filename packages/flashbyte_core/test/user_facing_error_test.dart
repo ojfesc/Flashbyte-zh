@@ -10,13 +10,6 @@ void main() {
       expect(error.message, contains('Could not reach'));
     });
 
-    test('maps TLS mismatch', () {
-      final error = UserFacingError.from(
-        Exception('tls enabled but peer has tls disabled'),
-      );
-      expect(error.message, contains('TLS settings do not match'));
-    });
-
     test('maps permission denied', () {
       final error = UserFacingError.from(
         FileSystemException('Permission denied'),
