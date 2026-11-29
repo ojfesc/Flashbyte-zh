@@ -146,6 +146,7 @@ class _MainAppState extends State<MainApp> {
   final AppAppearanceController appearanceController =
       AppAppearanceController.instance;
   final AppMotionController motionController = AppMotionController.instance;
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
 
   @override
   Widget build(BuildContext context) {
@@ -159,15 +160,27 @@ class _MainAppState extends State<MainApp> {
         return DynamicColorBuilder(
           builder: (lightDynamic, darkDynamic) {
             return MaterialApp(
+              navigatorKey: _navigatorKey,
               builder: (context, child) {
                 final data = MediaQuery.of(context);
                 return MediaQuery(
                   data: data.copyWith(
                     disableAnimations: motionController.disableAnimations,
                   ),
-                  // 电池优化（Android）/ 后台 App 刷新（iOS）未放行时，
-                  // 用不可关闭的遮罩弹窗挡住整个界面
+                  // 电池优化（Android）/ 后台 App 刷新（iOS）未放行，或
+                  // Android 尚未选择接收文件夹时，用不可关闭的遮罩弹窗挡住界面
                   child: BackgroundPermissionGate(
+                    onOpenSettings: () async {
+                      final navigator = _navigatorKey.currentState;
+                      if (navigator == null) {
+                        return;
+                      }
+                      await navigator.push(
+                        MaterialPageRoute(
+                          builder: (context) => const SettingsPage(),
+                        ),
+                      );
+                    },
                     child: child ?? const SizedBox.shrink(),
                   ),
                 );
