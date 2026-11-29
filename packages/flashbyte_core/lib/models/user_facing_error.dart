@@ -71,26 +71,6 @@ class UserFacingError {
     }
 
     if (_containsAny(lower, [
-      'tls enabled',
-      'tls disabled',
-      'incompatible certificate',
-      'certificate unknown',
-      'invalid peer certificate',
-      'handshake',
-      'caused as end entity',
-      'ca used as end entity',
-    ])) {
-      return 'The TLS settings do not match. Make sure TLS is enabled or disabled on both devices, then try again.';
-    }
-
-    if (_containsAny(lower, [
-      'certificate files not found',
-      'failed to load certificate',
-    ])) {
-      return 'The TLS certificate could not be loaded. Check the TLS certificate settings and try again.';
-    }
-
-    if (_containsAny(lower, [
       'socket not connected',
       'connection is not active',
     ])) {
