@@ -1,148 +1,801 @@
-import 'dart:convert';
-import 'dart:io';
+import 'dart:async';
 
-import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flashbyte/l10n/app_localizations.dart';
+import 'package:flashbyte/models/discovered_device.dart';
+import 'package:flashbyte/services/transfer/socket_service.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 
-class TrustedDevice {
-  const TrustedDevice({
-    required this.fingerprint,
-    required this.name,
-    required this.addedAt,
+class IncomingTransferOfferPage extends StatefulWidget {
+  const IncomingTransferOfferPage({
+    super.key,
+    required this.files,
+    required this.sender,
+    required this.onAccept,
+    required this.onDecline,
   });
 
-  final String fingerprint;
-  final String name;
-  final DateTime addedAt;
+  final List<Map<String, dynamic>> files;
+  final Map<String, dynamic>? sender;
+  final VoidCallback onAccept;
+  final VoidCallback onDecline;
 
-  TrustedDevice copyWith({String? name}) => TrustedDevice(
-    fingerprint: fingerprint,
-    name: name ?? this.name,
-    addedAt: addedAt,
-  );
-
-  Map<String, dynamic> toJson() => {
-    'fingerprint': fingerprint,
-    'name': name,
-    'addedAt': addedAt.toIso8601String(),
-  };
-
-  factory TrustedDevice.fromJson(Map<String, dynamic> json) => TrustedDevice(
-    fingerprint: json['fingerprint'] as String,
-    name: json['name'] as String? ??
-        (Platform.localeName.toLowerCase().startsWith('zh')
-            ? '未知设备'
-            : 'Unknown device'),
-    addedAt:
-        DateTime.tryParse(json['addedAt'] as String? ?? '') ?? DateTime.now(),
-  );
+  @override
+  State<IncomingTransferOfferPage> createState() =>
+      _IncomingTransferOfferPageState();
 }
 
-/// Persistent list of trusted sending devices, keyed by the device's
-/// unique TLS certificate fingerprint (SHA-256 hex).
-class TrustedDevicesService {
-  TrustedDevicesService._();
-  static final TrustedDevicesService instance = TrustedDevicesService._();
+class _IncomingTransferOfferPageState extends State<IncomingTransferOfferPage> {
+  StreamSubscription<Map<String, dynamic>>? _subscription;
+  _IncomingOfferOutcome? _outcome;
+  bool _isClosing = false;
 
-  static const String _prefsKey = 'trustedDevices';
+  Set<String> get _fileIds =>
+      widget.files.map((file) => file['fileId']).whereType<String>().toSet();
 
-  final ValueNotifier<List<TrustedDevice>> devicesNotifier =
-      ValueNotifier<List<TrustedDevice>>(const []);
+  @override
+  void initState() {
+    super.initState();
 
-  List<TrustedDevice> get devices => devicesNotifier.value;
+    // 应用在后台时不渲染新帧，本页要等系统回到前台才构建。这段时间里
+    // 用户在通知栏接受了请求，接受消息会先于本页订阅到达而丢失，
+    // 所以先按 SocketService 记录的请求状态判断一次，已接受就不再批准。
+    if (_fileIds.any(SocketService.instance.isIncomingOfferAccepted)) {
+      _isClosing = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Navigator.of(context).pop(true);
+      });
+      return;
+    }
 
-  Future<void> load() async {
-    devicesNotifier.value = await _read();
+    // 同上：请求可能在通知栏被拒绝，或被发送方取消而本页尚未订阅，
+    // 记录里已经是结束状态时直接关闭，不再显示批准界面。
+    if (_fileIds.any(SocketService.instance.isIncomingOfferResolved)) {
+      _isClosing = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Navigator.of(context).pop(false);
+      });
+      return;
+    }
+
+    // 请求也可能随连接一起结束（对端掉网、本机断网、对方退出），而断开消息在本页
+    // 构建前就已过去。会话已经不存在时不再让用户批准，直接显示连接已结束。
+    if (!SocketService.instance.hasEstablishedConnection) {
+      _outcome = _IncomingOfferOutcome.connectionEnded;
+      return;
+    }
+
+    _subscription = SocketService.instance.messageStream.listen(
+      _handleSocketMessage,
+    );
   }
 
-  Future<List<TrustedDevice>> _read() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_prefsKey);
-    if (raw == null || raw.isEmpty) return <TrustedDevice>[];
-    try {
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      return decoded
-          .map((e) => TrustedDevice.fromJson(e as Map<String, dynamic>))
-          .toList();
-    } catch (_) {
-      return <TrustedDevice>[];
+  void _handleSocketMessage(Map<String, dynamic> message) {
+    if (!mounted || _isClosing || _outcome != null) return;
+
+    final messageFileId = message['fileId'];
+    final matchesFile =
+        messageFileId is String && _fileIds.contains(messageFileId);
+
+    switch (message['status']) {
+      case 'start':
+        // 接收侧开始写文件，说明请求已在别处被接受，本页不再需要批准。
+        if (matchesFile && message['pendingAcceptance'] != true) {
+          _closeAsAccepted();
+        }
+        break;
+      case 'transfer_accepted':
+      case 'progress':
+      case 'completed':
+        if (matchesFile) _closeAsAccepted();
+        break;
+      // 请求已被取消或拒绝：批准界面不再需要，按“未被接受”关闭本页。
+      case 'transfer_cancelled':
+      case 'transfer_declined':
+        if (matchesFile) {
+          _isClosing = true;
+          Navigator.of(context).pop(false);
+        }
+        break;
+      case 'offer_cancelled_by_sender':
+        setState(() => _outcome = _IncomingOfferOutcome.senderCancelled);
+        break;
+      case 'error':
+      case 'disconnect':
+        setState(() => _outcome = _IncomingOfferOutcome.connectionEnded);
+        break;
     }
   }
 
-  Future<void> _write(List<TrustedDevice> list) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _prefsKey,
-      jsonEncode(list.map((d) => d.toJson()).toList()),
-    );
-    devicesNotifier.value = List.unmodifiable(list);
+  /// 请求已由其他入口接受：关闭批准页并按“已接受”返回。
+  void _closeAsAccepted() {
+    if (_isClosing || _outcome != null) return;
+    _isClosing = true;
+    Navigator.of(context).pop(true);
   }
 
-  bool isTrusted(String? fingerprint) {
-    if (fingerprint == null || fingerprint.isEmpty) return false;
-    return devices.any((d) => d.fingerprint == fingerprint);
+  void _accept() {
+    if (_isClosing) return;
+    _isClosing = true;
+    widget.onAccept();
   }
 
-  Future<void> addTrusted({
-    required String fingerprint,
-    required String name,
-  }) async {
-    if (fingerprint.isEmpty) return;
-    final list = await _read();
-    if (list.any((d) => d.fingerprint == fingerprint)) return;
-    list.add(
-      TrustedDevice(
-        fingerprint: fingerprint,
-        name: name,
-        addedAt: DateTime.now(),
+  void _decline() {
+    if (_isClosing || _outcome != null) return;
+    widget.onDecline();
+    setState(() => _outcome = _IncomingOfferOutcome.declined);
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    final senderName = widget.sender?['name'] as String? ?? l10n.unknownDevice;
+    final senderAddress = widget.sender?['address'] as String?;
+    final senderPort = widget.sender?['port'] as int?;
+    final senderUsesTls = widget.sender?['tls'] == true;
+    final senderFingerprint = widget.sender?['certFingerprint'] as String?;
+    final senderType = widget.sender?['deviceType'] == 'laptop'
+        ? DiscoveredDeviceType.laptop
+        : DiscoveredDeviceType.phone;
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _decline();
+      },
+      child: Scaffold(
+        backgroundColor: colorScheme.surfaceContainerLowest,
+        appBar: AppBar(
+          backgroundColor: colorScheme.surfaceContainerLowest,
+          centerTitle: true,
+          leading: IconButton(
+            tooltip: l10n.declineFiles,
+            onPressed: _decline,
+            icon: const Icon(Icons.arrow_back_rounded),
+          ),
+          title: Text(l10n.incomingFiles),
+        ),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 960),
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: _outcome == null
+                    ? _buildOffer(
+                        context,
+                        colorScheme,
+                        senderName,
+                        senderAddress,
+                        senderPort,
+                        senderType,
+                        senderUsesTls,
+                        senderFingerprint,
+                      )
+                    : _buildOutcome(context, colorScheme),
+              ),
+            ),
+          ),
+        ),
       ),
     );
-    await _write(list);
   }
 
-  Future<void> removeTrusted(String fingerprint) async {
-    final list = await _read();
-    list.removeWhere((d) => d.fingerprint == fingerprint);
-    await _write(list);
+  Widget _buildOffer(
+    BuildContext context,
+    ColorScheme colorScheme,
+    String senderName,
+    String? senderAddress,
+    int? senderPort,
+    DiscoveredDeviceType senderType,
+    bool senderUsesTls,
+    String? senderFingerprint,
+  ) {
+    final l10n = AppLocalizations.of(context);
+
+    final senderCard = _OfferSurface(
+      title: l10n.devices,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+        child: Column(
+          spacing: 12,
+          children: [
+            _maybeAnimate(
+              context,
+              _ApprovalDeviceRow(
+                label: l10n.sender,
+                name: senderName,
+                detail: _deviceTypeLabel(l10n, senderType),
+                type: senderType,
+                address: senderAddress ?? l10n.addressPending,
+                port: senderPort,
+                usesTls: senderUsesTls,
+                fingerprint: senderFingerprint,
+                color: colorScheme.secondaryContainer,
+                foregroundColor: colorScheme.onSecondaryContainer,
+              ),
+              (child) => child
+                  .animate()
+                  .fadeIn(delay: 120.ms, duration: 180.ms)
+                  .slideY(begin: 0.05, end: 0, curve: Curves.easeOutCubic),
+            ),
+          ],
+        ),
+      ),
+    );
+    final fileCount = widget.files.length;
+    final fileCard = _OfferSurface(
+      title: fileCount == 1 ? l10n.requestedFile : l10n.requestedFiles,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+        child: Column(
+          spacing: 8,
+          children: [
+            for (final file in widget.files)
+              _ApprovalFileRow(
+                fileName: file['fileName'] as String,
+                fileSize: _formatFileSize(file['fileSize'] as int),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final hasComfortableHeight = constraints.maxHeight >= 560;
+        final verticalGap = hasComfortableHeight ? 28.0 : 18.0;
+
+        return Column(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: verticalGap),
+                  child: Column(
+                    mainAxisAlignment: hasComfortableHeight
+                        ? MainAxisAlignment.center
+                        : MainAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _maybeAnimate(
+                        context,
+                        _ApprovalHeader(
+                          icon: Icons.file_download_rounded,
+                          title: fileCount == 1
+                              ? l10n.approveIncomingFile
+                              : l10n.approveIncomingFiles,
+                          message: fileCount == 1
+                              ? l10n.reviewSenderAndFile
+                              : l10n.reviewSenderAndNFiles(fileCount),
+                        ),
+                        (child) => child
+                            .animate()
+                            .fadeIn(duration: 180.ms)
+                            .slideY(
+                              begin: 0.05,
+                              end: 0,
+                              curve: Curves.easeOutCubic,
+                            ),
+                      ),
+                      const SizedBox(height: 20),
+                      _maybeAnimate(
+                        context,
+                        _ResponsiveOfferCards(
+                          senderCard: senderCard,
+                          fileCard: fileCard,
+                        ),
+                        (child) => child
+                            .animate()
+                            .fadeIn(delay: 160.ms, duration: 200.ms)
+                            .slideY(
+                              begin: 0.04,
+                              end: 0,
+                              curve: Curves.easeOutCubic,
+                            ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            _OfferActions(onAccept: _accept, onDecline: _decline),
+          ],
+        );
+      },
+    );
   }
 
-  /// Keeps the stored display name in sync when the peer reports a new one.
-  /// Returns true if the name changed.
-  Future<bool> updateNameIfTrusted(String? fingerprint, String? name) async {
-    if (fingerprint == null ||
-        fingerprint.isEmpty ||
-        name == null ||
-        name.isEmpty) {
-      return false;
-    }
-    final list = await _read();
-    final index = list.indexWhere((d) => d.fingerprint == fingerprint);
-    if (index == -1) return false;
-    if (list[index].name == name) return false;
-    list[index] = list[index].copyWith(name: name);
-    await _write(list);
-    return true;
+  Widget _buildOutcome(BuildContext context, ColorScheme colorScheme) {
+    final l10n = AppLocalizations.of(context);
+    final senderCancelled = _outcome == _IncomingOfferOutcome.senderCancelled;
+    final declined = _outcome == _IncomingOfferOutcome.declined;
+    final icon = senderCancelled
+        ? Icons.cancel_schedule_send_rounded
+        : declined
+        ? Icons.block_rounded
+        : Icons.portable_wifi_off_rounded;
+    final title = senderCancelled
+        ? l10n.senderCancelledTransfer
+        : declined
+        ? l10n.filesDeclined
+        : l10n.connectionEnded;
+    final message = senderCancelled
+        ? l10n.senderCancelledMessage
+        : declined
+        ? l10n.filesDeclinedMessage
+        : l10n.connectionEndedMessage;
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _maybeAnimate(
+          context,
+          Icon(
+            icon,
+            size: 52,
+            color: declined ? colorScheme.error : colorScheme.primary,
+          ),
+          (child) => child
+              .animate()
+              .fadeIn(duration: 180.ms)
+              .scale(begin: const Offset(0.8, 0.8), end: const Offset(1, 1)),
+        ),
+        const SizedBox(height: 18),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          message,
+          textAlign: TextAlign.center,
+          style: Theme.of(
+            context,
+          ).textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 28),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(l10n.backToFileSelection),
+        ),
+      ],
+    );
   }
 
-  /// Syncs names from freshly discovered devices (uses cert fingerprint).
-  Future<void> syncFromDiscovery(
-    List<({String fingerprint, String name})> discovered,
-  ) async {
-    if (discovered.isEmpty) return;
-    final list = await _read();
-    var changed = false;
-    for (final entry in discovered) {
-      if (entry.fingerprint.isEmpty || entry.name.isEmpty) continue;
-      final index = list.indexWhere(
-        (d) => d.fingerprint == entry.fingerprint,
-      );
-      if (index != -1 && list[index].name != entry.name) {
-        list[index] = list[index].copyWith(name: entry.name);
-        changed = true;
-      }
+  static String _formatFileSize(int bytes) {
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    var value = bytes.toDouble();
+    var unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+      value /= 1024;
+      unit++;
     }
-    if (changed) {
-      await _write(list);
+    final precision = unit == 0
+        ? 0
+        : value < 10
+        ? 2
+        : 1;
+    return '${value.toStringAsFixed(precision)} ${units[unit]}';
+  }
+
+  String _deviceTypeLabel(AppLocalizations l10n, DiscoveredDeviceType type) {
+    return type == DiscoveredDeviceType.laptop
+        ? l10n.desktopOrLaptop
+        : l10n.phone;
+  }
+}
+
+enum _IncomingOfferOutcome { senderCancelled, declined, connectionEnded }
+
+class _ResponsiveOfferCards extends StatelessWidget {
+  const _ResponsiveOfferCards({
+    required this.senderCard,
+    required this.fileCard,
+  });
+
+  final Widget senderCard;
+  final Widget fileCard;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => constraints.maxWidth >= 720
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 3, child: senderCard),
+                const SizedBox(width: 12),
+                Expanded(flex: 2, child: fileCard),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                senderCard,
+                const SizedBox(height: 12),
+                fileCard,
+              ],
+            ),
+    );
+  }
+}
+
+class _OfferActions extends StatelessWidget {
+  const _OfferActions({required this.onAccept, required this.onDecline});
+
+  final VoidCallback onAccept;
+  final VoidCallback onDecline;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FilledButton.icon(
+          onPressed: onAccept,
+          icon: const Icon(Icons.download_rounded),
+          label: Text(l10n.accept),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(52),
+          ),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: onDecline,
+          icon: const Icon(Icons.close_rounded),
+          label: Text(l10n.decline),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(52),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+Widget _maybeAnimate(
+  BuildContext context,
+  Widget child,
+  Widget Function(Widget child) animated,
+) {
+  return MediaQuery.disableAnimationsOf(context) ? child : animated(child);
+}
+
+class _OfferSurface extends StatelessWidget {
+  const _OfferSurface({required this.title, required this.child});
+
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
+            child: Text(
+              title,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+class _ApprovalHeader extends StatelessWidget {
+  const _ApprovalHeader({
+    required this.icon,
+    required this.title,
+    required this.message,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Column(
+      spacing: 8,
+      children: [
+        Container(
+          width: 58,
+          height: 58,
+          decoration: BoxDecoration(
+            color: colorScheme.primaryContainer,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Icon(icon, size: 30, color: colorScheme.onPrimaryContainer),
+        ),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        Text(
+          message,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            color: colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ApprovalDeviceRow extends StatelessWidget {
+  const _ApprovalDeviceRow({
+    required this.label,
+    required this.name,
+    required this.detail,
+    required this.type,
+    required this.address,
+    required this.port,
+    required this.usesTls,
+    this.fingerprint,
+    required this.color,
+    required this.foregroundColor,
+  });
+
+  final String label;
+  final String name;
+  final String detail;
+  final DiscoveredDeviceType type;
+  final String address;
+  final int? port;
+  final bool usesTls;
+  final String? fingerprint;
+  final Color color;
+  final Color foregroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Material(
+      color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.68),
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [
+            Row(
+              spacing: 12,
+              children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Icon(
+                    type == DiscoveredDeviceType.laptop
+                        ? Icons.laptop_rounded
+                        : Icons.smartphone_rounded,
+                    size: 22,
+                    color: foregroundColor,
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 2,
+                    children: [
+                      Text(
+                        label,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _DetailPill(icon: Icons.devices_rounded, label: detail),
+                _DetailPill(icon: Icons.lan_rounded, label: address),
+                if (port != null)
+                  _DetailPill(
+                    icon: Icons.numbers_rounded,
+                    label: l10n.portLabel(port!),
+                  ),
+                _DetailPill(
+                  icon: usesTls ? Icons.lock_rounded : Icons.lock_open_rounded,
+                  label: usesTls ? l10n.tlsEnabled : l10n.unencrypted,
+                ),
+                if (usesTls && fingerprint != null)
+                  _DetailPill(
+                    icon: Icons.fingerprint_rounded,
+                    label: 'TLS ${_shortFingerprint(fingerprint!)}',
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _shortFingerprint(String value) {
+    if (value.length <= 12) {
+      return value;
     }
+    return '${value.substring(0, 6)}...${value.substring(value.length - 6)}';
+  }
+}
+
+class _ApprovalFileRow extends StatelessWidget {
+  const _ApprovalFileRow({required this.fileName, required this.fileSize});
+
+  final String fileName;
+  final String fileSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final extension = _extensionLabel(fileName);
+
+    return Container(
+      constraints: const BoxConstraints(minHeight: 72),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.62),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        spacing: 12,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+              ),
+            ),
+            child: Icon(
+              _fileIcon(extension),
+              size: 22,
+              color: colorScheme.primary,
+            ),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              spacing: 2,
+              children: [
+                Text(
+                  fileName,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  fileSize,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          _DetailPill(icon: Icons.description_rounded, label: extension),
+        ],
+      ),
+    );
+  }
+
+  static IconData _fileIcon(String extension) {
+    final lower = extension.toLowerCase();
+    if (const {'jpg', 'jpeg', 'png', 'gif', 'webp', 'heic'}.contains(lower)) {
+      return Icons.image_rounded;
+    }
+    if (const {'mp4', 'mov', 'mkv', 'webm', 'avi'}.contains(lower)) {
+      return Icons.movie_rounded;
+    }
+    if (const {'mp3', 'wav', 'flac', 'm4a', 'aac'}.contains(lower)) {
+      return Icons.music_note_rounded;
+    }
+    if (const {'zip', 'rar', '7z', 'tar', 'gz'}.contains(lower)) {
+      return Icons.archive_rounded;
+    }
+    return Icons.insert_drive_file_rounded;
+  }
+
+  static String _extensionLabel(String fileName) {
+    final extensionIndex = fileName.lastIndexOf('.');
+    if (extensionIndex <= 0 || extensionIndex == fileName.length - 1) {
+      return 'FILE';
+    }
+    final extension = fileName.substring(extensionIndex + 1).toUpperCase();
+    return extension.length > 5 ? extension.substring(0, 5) : extension;
+  }
+}
+
+class _DetailPill extends StatelessWidget {
+  const _DetailPill({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Container(
+      constraints: const BoxConstraints(minHeight: 30),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 6,
+        children: [
+          Icon(icon, size: 14, color: colorScheme.onSurfaceVariant),
+          Text(
+            label,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
