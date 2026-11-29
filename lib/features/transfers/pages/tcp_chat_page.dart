@@ -1813,7 +1813,7 @@ class _TcpChatPageState extends State<TcpChatPage> {
       );
     }
     if (trusted) {
-      SocketService.instance.acceptTransfer(fileIds.first);
+      SocketService.instance.acceptTransfers(fileIds);
     }
   }
 
@@ -1846,7 +1846,10 @@ class _TcpChatPageState extends State<TcpChatPage> {
         _updateTransferStatus(widget.uuid, TransferStatus.queued);
       }
     }
-    SocketService.instance.acceptTransfer(fileId);
+    final ids = _requestFileIds.isEmpty
+        ? <String>[fileId]
+        : List<String>.of(_requestFileIds);
+    SocketService.instance.acceptTransfers(ids);
   }
 
   /// 接收方“全部拒绝”：逐个拒绝整批文件，发送方随之放弃整批。
