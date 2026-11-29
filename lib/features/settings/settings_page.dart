@@ -211,10 +211,25 @@ class _SettingsPageState extends State<SettingsPage> {
         return;
       }
 
-      await AppSettings.setDownloadDirectory(pickedDirectory.uri);
-      SocketService.instance.setDownloadDirectory(pickedDirectory.uri);
-      _downloadDirectoryController.text =
-          AppSettings.formatDownloadDirectoryForDisplay(pickedDirectory.uri);
+      try {
+        final targetDirectory = await AndroidSafService.ensureFlashbyteDirectory(
+          pickedDirectory.uri,
+        );
+        if (!mounted) return;
+        await AppSettings.setDownloadDirectory(targetDirectory);
+        SocketService.instance.setDownloadDirectory(targetDirectory);
+        if (!mounted) return;
+        _downloadDirectoryController.text =
+            AppSettings.formatDownloadDirectoryForDisplay(targetDirectory);
+      } catch (_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(AppLocalizations.of(context).folderUnavailable),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
       return;
     }
 
@@ -240,21 +255,6 @@ class _SettingsPageState extends State<SettingsPage> {
     SocketService.instance.setDownloadDirectory(folderPath);
     _downloadDirectoryController.text =
         AppSettings.formatDownloadDirectoryForDisplay(folderPath);
-  }
-
-  Future<void> _resetDownloadDirectory() async {
-    if (widget.locked) {
-      return;
-    }
-
-    final defaultDirectory = await AppSettings.getDefaultDownloadDirectory();
-    await AppSettings.setDownloadDirectory(defaultDirectory);
-    SocketService.instance.setDownloadDirectory(defaultDirectory);
-    if (!mounted) return;
-    setState(() {
-      _downloadDirectoryController.text =
-          AppSettings.formatDownloadDirectoryForDisplay(defaultDirectory);
-    });
   }
 
   Future<void> _toggleDynamicColors(bool value) async {
@@ -503,16 +503,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       decoration: InputDecoration(
                         isDense: true,
                         border: const OutlineInputBorder(),
+                        hintText: l10n.chooseDownloadFolderHint,
                         suffixIcon: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            IconButton(
-                              tooltip: l10n.resetFolder,
-                              onPressed: widget.locked
-                                  ? null
-                                  : _resetDownloadDirectory,
-                              icon: const Icon(Icons.restart_alt_rounded),
-                            ),
                             const Icon(Icons.folder_open_rounded),
                             const SizedBox(width: 8),
                           ],
