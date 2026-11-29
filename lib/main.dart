@@ -190,7 +190,7 @@ class _MainAppState extends State<MainApp> {
                 brightness: Brightness.dark,
                 dynamicScheme: darkDynamic,
               ),
-              themeMode: appearanceController.themeMode,
+              themeMode: appearanceController.effectiveThemeMode,
               home: const StartupEffects(child: StartPage()),
               navigatorObservers: [HeroineController()],
             );
