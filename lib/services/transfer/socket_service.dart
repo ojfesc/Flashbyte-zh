@@ -5,7 +5,6 @@ import 'dart:isolate';
 import 'package:flutter/services.dart';
 import 'package:flashbyte/app/app_settings.dart';
 import 'package:flashbyte/services/security/tls_identity_service.dart';
-import 'package:flashbyte/services/security/trusted_devices_service.dart';
 import 'package:flashbyte/services/transfer/file_transfer_isolate.dart';
 
 typedef IsolateMessage = Map<String, dynamic>;
@@ -51,6 +50,25 @@ class SocketService {
   IsolateMessage? get connectedPeerInfo => _connectedPeerInfo == null
       ? null
       : Map<String, dynamic>.from(_connectedPeerInfo!);
+
+  /// Waits briefly for the receiver's peer_info handshake before the sender
+  /// decides whether the approval page is needed.
+  Future<IsolateMessage?> waitForPeerInfo({
+    Duration timeout = const Duration(milliseconds: 600),
+  }) async {
+    final current = connectedPeerInfo;
+    if (current != null) {
+      return current;
+    }
+    try {
+      final message = await messageStream
+          .firstWhere((entry) => entry['status'] == 'peer_info')
+          .timeout(timeout);
+      return Map<String, dynamic>.from(message);
+    } on TimeoutException {
+      return connectedPeerInfo;
+    }
+  }
 
   bool _hasEstablishedConnection = false;
   bool _hostIsListening = false;
@@ -146,10 +164,10 @@ class SocketService {
     String? trustedCertPath;
     final downloadDirectory = await AppSettings.getDownloadDirectory();
     final deviceName = await AppSettings.getDeviceName();
+    final autoReceive = await AppSettings.getAutoReceive();
 
     // Always load the device identity so peer_info carries this device's
-    // certificate fingerprint — it's the stable identifier used by the
-    // trusted devices list, independent of whether TLS is enabled.
+    // certificate fingerprint for TLS verification and peer display.
     {
       final identity = await TlsIdentityService.getOrCreateIdentity();
       certificateFingerprint = identity.fingerprint;
@@ -271,6 +289,7 @@ class SocketService {
       'expectedCertificateFingerprint': expectedCertificateFingerprint,
       'downloadDirectory': downloadDirectory,
       'deviceName': deviceName,
+      'autoReceive': autoReceive,
       'deviceType': Platform.isAndroid || Platform.isIOS ? 'phone' : 'laptop',
       'listeningPort': port,
     });
@@ -304,6 +323,14 @@ class SocketService {
     _toIsolateSendPort?.send({
       'command': 'update_peer_info',
       'deviceName': deviceName,
+    });
+  }
+
+  /// 更新自动接收开关，后续连接/当前对端都能拿到最新值。
+  void updateAutoReceive(bool value) {
+    _toIsolateSendPort?.send({
+      'command': 'update_auto_receive',
+      'autoReceive': value,
     });
   }
 
@@ -613,12 +640,6 @@ class SocketService {
     }
     if (status == 'peer_info') {
       _connectedPeerInfo = Map<String, dynamic>.from(message);
-      unawaited(
-        TrustedDevicesService.instance.updateNameIfTrusted(
-          message['certFingerprint'] as String?,
-          message['name'] as String?,
-        ),
-      );
     }
     final fileId = message['fileId'] as String?;
     if (status == 'start' || status == 'send_start') {
