@@ -9,7 +9,6 @@ import 'package:flashbyte/l10n/app_localizations.dart';
 import 'package:flashbyte/services/transfer/socket_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 class SettingsPage extends StatefulWidget {
   final bool locked;
@@ -37,7 +36,6 @@ class _SettingsPageState extends State<SettingsPage> {
   final GlobalKey _downloadFolderKey = GlobalKey();
   bool _highlightDownloadFolder = false;
 
-  bool _useTLS = true;
   bool _autoReceive = false;
   bool _isLoading = true;
   late final TextEditingController _portController;
@@ -67,13 +65,11 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _loadSettings() async {
-    final prefs = await SharedPreferences.getInstance();
     final port = await AppSettings.getPort();
     final downloadDirectory = await AppSettings.getDownloadDirectory();
     final autoReceive = await AppSettings.getAutoReceive();
     if (!mounted) return;
     setState(() {
-      _useTLS = prefs.getBool(AppSettings.useTlsKey) ?? true;
       _autoReceive = autoReceive;
       _portController.text = port.toString();
       _downloadDirectoryDisplay =
@@ -102,75 +98,6 @@ class _SettingsPageState extends State<SettingsPage> {
       );
     }
     setState(() => _highlightDownloadFolder = true);
-  }
-
-  Future<void> _toggleTLS(bool value) async {
-    if (widget.locked) {
-      return;
-    }
-
-    final prefs = await SharedPreferences.getInstance();
-    if (!mounted) return;
-
-    final l10n = AppLocalizations.of(context);
-
-    if (_useTLS && !value) {
-      final dontShowAgain = prefs.getBool('dontShowTLSDialog') ?? false;
-      if (!dontShowAgain) {
-        bool dontShowChecked = false;
-        final proceed = await showDialog<bool>(
-          context: context,
-          builder: (ctx) => StatefulBuilder(
-            builder: (ctx, setDialogState) => AlertDialog(
-              title: Row(
-                spacing: 10,
-                children: [
-                  Icon(
-                    Icons.info_rounded,
-                    color: Theme.of(ctx).colorScheme.primary,
-                  ),
-                  Text(AppLocalizations.of(ctx).tlsDialogTitle),
-                ],
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 10,
-                children: [
-                  Text(AppLocalizations.of(ctx).tlsDialogContent),
-                  CheckboxListTile(
-                    value: dontShowChecked,
-                    onChanged: (v) =>
-                        setDialogState(() => dontShowChecked = v!),
-                    title: Text(AppLocalizations.of(ctx).doNotShowAgain),
-                    controlAffinity: ListTileControlAffinity.leading,
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  child: Text(AppLocalizations.of(ctx).continueText),
-                ),
-              ],
-            ),
-          ),
-        );
-
-        if (proceed != true) return;
-        if (dontShowChecked) await prefs.setBool('dontShowTLSDialog', true);
-      }
-    }
-
-    await prefs.setBool(AppSettings.useTlsKey, value);
-    setState(() {
-      _useTLS = value;
-    });
-    await widget.onServerSettingsChanged?.call();
-    // 避免未使用变量警告
-    // ignore: unnecessary_statements
-    l10n;
   }
 
   void _handlePortFocusChange() {
@@ -358,13 +285,11 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   trailing: DropdownButton<ThemeMode>(
                     value: _appearanceController.themeMode,
-                    onChanged: _appearanceController.isAmoled
-                        ? null
-                        : (mode) {
-                            if (mode != null) {
-                              _setThemeMode(mode);
-                            }
-                          },
+                    onChanged: (mode) {
+                      if (mode != null) {
+                        _setThemeMode(mode);
+                      }
+                    },
                     items: [
                       DropdownMenuItem(
                         value: ThemeMode.system,
@@ -386,9 +311,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   subtitle: Text(l10n.dynamicColorsSubtitle),
                   trailing: _SettingsToggle(
                     value: _appearanceController.useDynamicColors,
-                    onChanged: _appearanceController.isAmoled
-                        ? null
-                        : _toggleDynamicColors,
+                    onChanged: _toggleDynamicColors,
                   ),
                 ),
                 Padding(
@@ -418,7 +341,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                   color: Colors.black,
                                   shape: BoxShape.circle,
                                   border: Border.all(
-                                    color: Colors.white,
+                                    color: const Color(0xFFDDDDDD),
                                     width: 1.5,
                                   ),
                                 ),
@@ -471,18 +394,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   child: Text(
                     l10n.connection,
                     style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                ),
-                ListTile(
-                  title: Text(l10n.tlsEncryption),
-                  subtitle: Text(
-                    widget.locked
-                        ? l10n.disconnectBeforeTls
-                        : l10n.tlsEncryptionSubtitle,
-                  ),
-                  trailing: _SettingsToggle(
-                    value: _useTLS,
-                    onChanged: widget.locked ? null : _toggleTLS,
                   ),
                 ),
                 ListTile(
