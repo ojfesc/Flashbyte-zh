@@ -177,7 +177,9 @@ class _MainAppState extends State<MainApp> {
                       }
                       await navigator.push(
                         MaterialPageRoute(
-                          builder: (context) => const SettingsPage(),
+                          builder: (context) => const SettingsPage(
+                            highlightDownloadFolder: true,
+                          ),
                         ),
                       );
                     },
