@@ -19,8 +19,8 @@ void main() {
       expect(target.fileName, 'output.bin');
       expect(target.filePath, filePath);
 
-      target.writeChunk(Uint8List.fromList([1, 2, 3]));
-      target.writeChunk(Uint8List.fromList([4, 5]));
+      await target.writeChunk(Uint8List.fromList([1, 2, 3]));
+      await target.writeChunk(Uint8List.fromList([4, 5]));
       await target.closeWriter();
 
       final file = await File(filePath).readAsBytes();
@@ -37,7 +37,7 @@ void main() {
         fileName: 'to_delete.bin',
         filePath: filePath,
       );
-      target.writeChunk(Uint8List.fromList([1]));
+      await target.writeChunk(Uint8List.fromList([1]));
       await target.closeWriter();
       expect(await File(filePath).exists(), isTrue);
 
@@ -55,7 +55,9 @@ void main() {
         onWriteError: (e) => errors.add(e),
       );
 
-      target.writeChunk(Uint8List.fromList([1, 2, 3]));
+      try {
+        await target.writeChunk(Uint8List.fromList([1, 2, 3]));
+      } catch (_) {}
       // Close the sink; the write to a nonexistent path will fail asynchronously.
       try {
         await target.closeWriter();
