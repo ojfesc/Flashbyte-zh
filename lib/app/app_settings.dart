@@ -107,6 +107,16 @@ class AppSettings {
   static Future<String> getDownloadDirectory() async {
     final prefs = await SharedPreferences.getInstance();
     final savedDirectory = prefs.getString(downloadDirectoryKey);
+    if (Platform.isAndroid) {
+      // Android 只接受 SAF 目录。旧的普通路径（包括公共 Download 路径）
+      // 不再使用，否则会静默回退到应用私有目录。
+      if (savedDirectory != null &&
+          savedDirectory.isNotEmpty &&
+          AndroidSafService.isTreeUri(savedDirectory)) {
+        return savedDirectory;
+      }
+      return '';
+    }
     if (savedDirectory != null && savedDirectory.isNotEmpty) {
       return savedDirectory;
     }
