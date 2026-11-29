@@ -359,6 +359,14 @@ class SocketService {
     _sendTransferControl('accept_transfer', fileId);
   }
 
+  /// Accepts every file in a batch request in one command.
+  void acceptTransfers(Iterable<String> fileIds) {
+    final ids = fileIds.toList(growable: false);
+    final sendPort = _toIsolateSendPort;
+    if (sendPort == null || ids.isEmpty) return;
+    sendPort.send({'command': 'accept_transfers', 'fileIds': ids});
+  }
+
   void declineTransfer(String fileId) {
     _sendTransferControl('decline_transfer', fileId);
   }
