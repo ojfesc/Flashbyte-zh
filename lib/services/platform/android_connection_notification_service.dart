@@ -7,7 +7,6 @@ import 'package:flashbyte/app/app_settings.dart';
 import 'package:flashbyte/app/controllers/app_locale_controller.dart';
 import 'package:flashbyte/services/platform/transfer_foreground_service.dart';
 import 'package:flashbyte/services/transfer/socket_service.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 class AndroidConnectionNotificationService with WidgetsBindingObserver {
