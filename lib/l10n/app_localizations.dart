@@ -84,17 +84,10 @@ class AppLocalizations {
 
   // 设置页 - 外观
   String get appearance => isZh ? '外观' : 'Appearance';
-  String get darkMode => isZh ? '深色模式' : 'Dark Mode';
-  String get darkModeSubtitle =>
-      isZh ? '使用应用的深色主题代替浅色主题。' : "Use the app's dark theme instead of the light theme.";
-  String get darkModeAmoledSubtitle =>
-      isZh ? 'AMOLED 主题下始终开启。' : 'Always on for the AMOLED theme.';
-  String get reduceAnimations => isZh ? '减少动画' : 'Reduce Animations';
-  String get reduceAnimationsSubtitle =>
-      isZh ? '减少应用中的动态效果。' : 'Reduce motion across the app.';
-  String get staticReceiveShape => isZh ? '静态接收图形' : 'Static Receive Shape';
-  String get staticReceiveShapeSubtitle =>
-      isZh ? '仅停止接收页上的大型旋转图形。' : 'Stop only the large spinning shape on the receive tab.';
+  String get theme => isZh ? '主题' : 'Theme';
+  String get themeSystem => isZh ? '跟随系统' : 'Follow system';
+  String get themeLight => isZh ? '浅色' : 'Light';
+  String get themeDark => isZh ? '深色' : 'Dark';
   String get dynamicColors =>
       isZh ? 'Material You 动态取色' : 'Material You Dynamic Colors';
   String get dynamicColorsSubtitle => isZh
