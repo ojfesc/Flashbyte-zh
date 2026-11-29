@@ -170,6 +170,7 @@ void fileReceiverIsolate(List<Object> args) {
             'port': command['listeningPort'],
             'tls': useTLS,
             'certFingerprint': command['certificateFingerprint'],
+            'autoReceive': command['autoReceive'] == true,
           };
           localPeerInfoSnapshot = localPeerInfo;
 
@@ -636,6 +637,16 @@ void fileReceiverIsolate(List<Object> args) {
       );
       if (snapshot != null && name.isNotEmpty) {
         snapshot['name'] = name;
+        final socket = clientSocket;
+        if (socket != null) {
+          unawaited(core.sendControlFrame(socket, snapshot).catchError((_) {}));
+        }
+      }
+      return;
+    } else if (command['command'] == 'update_auto_receive') {
+      final snapshot = localPeerInfoSnapshot;
+      if (snapshot != null) {
+        snapshot['autoReceive'] = command['autoReceive'] == true;
         final socket = clientSocket;
         if (socket != null) {
           unawaited(core.sendControlFrame(socket, snapshot).catchError((_) {}));
@@ -1855,6 +1866,7 @@ void _handleSocketConnection(
           'certFingerprint': headerJson['certFingerprint'] is String
               ? headerJson['certFingerprint']
               : null,
+          'autoReceive': headerJson['autoReceive'] == true,
           'address': socket.remoteAddress.address,
         });
         return true;
