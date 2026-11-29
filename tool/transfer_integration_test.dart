@@ -110,7 +110,6 @@ Future<bool> _runSelfTest(
           'name': 'Test Server',
           'deviceType': 'laptop',
           'port': port,
-          'tls': false,
         }),
       ),
     );
@@ -202,7 +201,6 @@ Future<bool> _runSelfTest(
         'name': 'Test Client',
         'deviceType': 'laptop',
         'port': port,
-        'tls': false,
       }),
     ),
   );
@@ -362,7 +360,6 @@ Future<bool> _runRemoteTest(
         'name': 'Test Server',
         'deviceType': 'laptop',
         'port': port,
-        'tls': false,
       }),
     ),
   );
