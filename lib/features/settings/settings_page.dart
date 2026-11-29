@@ -93,7 +93,8 @@ class _SettingsPageState extends State<SettingsPage> {
       unawaited(
         Scrollable.ensureVisible(
           targetContext,
-          alignment: 1,
+          // 接近底部但留一点空白，避免高亮框正好压到屏幕边缘。
+          alignment: 0.96,
           duration: const Duration(milliseconds: 350),
           curve: Curves.easeOutCubic,
         ),
@@ -225,9 +226,6 @@ class _SettingsPageState extends State<SettingsPage> {
     if (widget.locked) {
       return;
     }
-    if (_highlightDownloadFolder) {
-      setState(() => _highlightDownloadFolder = false);
-    }
 
     if (Theme.of(context).platform == TargetPlatform.android) {
       final currentDirectory = await AppSettings.getDownloadDirectory();
@@ -247,6 +245,7 @@ class _SettingsPageState extends State<SettingsPage> {
       setState(() {
         _downloadDirectoryDisplay =
             AppSettings.formatDownloadDirectoryForDisplay(targetDirectory);
+        _highlightDownloadFolder = false;
       });
       return;
     }
@@ -275,6 +274,7 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() {
       _downloadDirectoryDisplay =
           AppSettings.formatDownloadDirectoryForDisplay(folderPath);
+      _highlightDownloadFolder = false;
     });
   }
 
