@@ -12,6 +12,22 @@ class AndroidSafService {
   static bool isTreeUri(String value) => value.startsWith('content://');
 
   static String formatTreeUriForDisplay(String uri) {
+    // A tree-scoped child document keeps the child name after /document/.
+    final parsed = Uri.tryParse(uri);
+    if (parsed != null) {
+      final segments = parsed.pathSegments;
+      final treeIndex = segments.indexOf('tree');
+      if (treeIndex >= 0 &&
+          treeIndex + 3 < segments.length &&
+          segments[treeIndex + 2] == 'document') {
+        final documentId = segments[treeIndex + 3];
+        if (documentId.startsWith('primary:')) {
+          return documentId.substring('primary:'.length);
+        }
+        return documentId.replaceAll(':', ':/');
+      }
+    }
+
     final treeMatch = RegExp(r'tree/([^/?]+)').firstMatch(uri);
     if (treeMatch == null) {
       return uri;
@@ -54,6 +70,24 @@ class AndroidSafService {
       writePermission: writePermission,
       persistablePermission: true,
     );
+  }
+
+  /// Ensures the selected folder has a dedicated `Flashbyte` child folder.
+  ///
+  /// Selecting Download creates Download/Flashbyte; selecting Flashbyte itself
+  /// keeps it. The returned URI is a tree-scoped document URI and can be used
+  /// as a SAF directory target.
+  static Future<String> ensureFlashbyteDirectory(String treeUri) async {
+    final saf = Saf();
+    final picked = await saf.stat(treeUri);
+    if (picked == null || !picked.isDir) {
+      throw Exception('Selected folder is no longer available.');
+    }
+    if (picked.name.toLowerCase() == 'flashbyte') {
+      return picked.uri;
+    }
+    final child = await saf.mkdirp(picked.uri, ['Flashbyte']);
+    return child.uri;
   }
 
   /// 递归列出 SAF 目录树下的所有文件。
