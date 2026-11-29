@@ -615,16 +615,6 @@ class _TcpChatPageState extends State<TcpChatPage> {
                           ? l10n.desktopOrLaptop
                           : l10n.phoneOrTablet,
                     ),
-                    const Divider(height: 28),
-                    _buildPeerDetailRow(
-                      icon: peer['tls'] == true
-                          ? Icons.lock_rounded
-                          : Icons.lock_open_rounded,
-                      label: l10n.security,
-                      value: peer['tls'] == true
-                          ? l10n.tlsEnabled
-                          : l10n.unencrypted,
-                    ),
                   ],
                 ),
         ),
@@ -1152,18 +1142,10 @@ class _TcpChatPageState extends State<TcpChatPage> {
     }
 
     final port = (peer?['port'] as num?)?.toInt() ?? 8050;
-    final useTls = peer?['tls'] == true;
-    final fingerprint = peer?['certFingerprint'] as String?;
     _resumeInProgress = true;
     _pendingResumeAfterConnect = true;
     try {
-      await SocketService.instance.connectToHost(
-        address,
-        port: port,
-        useTLS: useTls,
-        expectedCertificateFingerprint: useTls ? fingerprint : null,
-        trustedPeerId: useTls ? fingerprint : null,
-      );
+      await SocketService.instance.connectToHost(address, port: port);
       // If the connection event never arrives, allow the next retry.
       unawaited(
         Future<void>.delayed(const Duration(seconds: 12), () {
