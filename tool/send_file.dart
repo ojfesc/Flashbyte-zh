@@ -5,12 +5,11 @@ import 'dart:typed_data';
 
 /// CLI Tool to send a file (e.g. 1GB.zip) over Flashbyte TCP Protocol
 /// Usage:
-///   dart run tool/send_file.dart [filePath] [targetIp] [port] [useTls]
+///   dart run tool/send_file.dart [filePath] [targetIp] [port]
 void main(List<String> args) async {
   final filePath = args.isNotEmpty ? args[0] : '/home/sami/Downloads/1GB.zip';
   final targetIp = args.length > 1 ? args[1] : '192.168.1.29';
   final port = args.length > 2 ? int.parse(args[2]) : 8050;
-  final useTls = args.length > 3 ? args[3] == 'true' : false;
 
   final file = File(filePath);
   if (!await file.exists()) {
@@ -30,7 +29,6 @@ void main(List<String> args) async {
     'File Size : ${(fileSize / (1024 * 1024)).toStringAsFixed(2)} MB ($fileSize bytes)',
   );
   print('Target IP : $targetIp:$port');
-  print('TLS Mode  : ${useTls ? "Enabled" : "Disabled"}');
   print('----------------------------------------------------');
 
   try {
@@ -49,12 +47,10 @@ void main(List<String> args) async {
       onDone: () => print('Socket connection closed.'),
     );
 
-    if (!useTls) {
-      print('Sending probe frame...');
-      _sendFrame(socket, {'type': 'probe', 'tls': false});
-      final probeResp = await _readNextFrame(readBuffer);
-      print('Probe response: $probeResp');
-    }
+    print('Sending probe frame...');
+    _sendFrame(socket, {'type': 'probe'});
+    final probeResp = await _readNextFrame(readBuffer);
+    print('Probe response: $probeResp');
 
     print('Exchanging peer_info...');
     _sendFrame(socket, {
