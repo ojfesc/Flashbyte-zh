@@ -29,8 +29,6 @@ Map<String, dynamic> buildHelloPacket({
   required String deviceId,
   required String name,
   required int port,
-  required bool usesTls,
-  String? certificateFingerprint,
   required String deviceType,
 }) {
   return {
@@ -40,8 +38,6 @@ Map<String, dynamic> buildHelloPacket({
     'id': deviceId,
     'name': name,
     'port': port,
-    'tls': usesTls,
-    'certFingerprint': certificateFingerprint,
     'deviceType': deviceType,
   };
 }
