@@ -13,7 +13,6 @@ import 'package:flashbyte/app/controllers/app_appearance_controller.dart';
 import 'package:flashbyte/app/controllers/app_locale_controller.dart';
 import 'package:flashbyte/app/controllers/app_motion_controller.dart';
 import 'package:flashbyte/l10n/app_localizations.dart';
-import 'package:flashbyte/services/security/tls_identity_service.dart';
 import 'package:flashbyte/services/transfer/clipboard_text_file.dart';
 import 'package:flashbyte/features/settings/settings_page.dart';
 import 'package:flashbyte/features/transfers/pages/file_selection_page.dart';
@@ -104,17 +103,6 @@ Future<void> main() async {
     onDismissActionReceivedMethod: onNotificationDismissed,
   );
 
-  if (await AppSettings.getUseTls()) {
-    // 密钥生成在独立 isolate 里进行；这里不等待它，避免首启多等一次生成时间。
-    unawaited(
-      TlsIdentityService.getOrCreateIdentity().then<void>(
-        (_) {},
-        onError: (Object error) {
-          debugPrint('[TLS] identity pre-generation failed: $error');
-        },
-      ),
-    );
-  }
   await AppAppearanceController.instance.load();
   await AppMotionController.instance.load();
   await AppLocaleController.instance.load();
