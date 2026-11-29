@@ -116,30 +116,19 @@ void main() {
         error: SocketException('Connection refused'),
         host: '192.168.1.1',
         port: 8050,
-        useTLS: false,
       );
       expect(msg, contains('192.168.1.1:8050'));
       expect(msg, contains('Connection refused'));
     });
 
-    test('formats hostname mismatch', () {
+    test('formats generic connection errors', () {
       final msg = clientConnectErrorMessage(
-        error: Exception('Hostname mismatch'),
-        host: null,
-        port: null,
-        useTLS: true,
-      );
-      expect(msg, contains('TLS certificate name'));
-    });
-
-    test('formats TLS mismatch', () {
-      final msg = clientConnectErrorMessage(
-        error: Exception('Some TLS error'),
+        error: Exception('Handshake failed'),
         host: '10.0.0.1',
         port: 8050,
-        useTLS: true,
       );
-      expect(msg, contains('TLS enabled'));
+      expect(msg, contains('Could not establish a connection'));
+      expect(msg, contains('Handshake failed'));
     });
   });
 }
