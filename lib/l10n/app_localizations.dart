@@ -125,8 +125,8 @@ class AppLocalizations {
   String get downloadFolderGateTitle =>
       isZh ? '选择接收文件夹' : 'Choose a receive folder';
   String get downloadFolderGateMessage => isZh
-      ? '接收文件前需要先选择一个文件夹。点“去设置”到设置页，选择 Download 下的 Flashbyte，或任意可写文件夹。'
-      : 'Choose a folder before receiving files. Tap Open settings, then pick Download/Flashbyte or any writable folder in Settings.';
+      ? '接收文件前需要先选择一个文件夹。点“去设置”到设置页，选择 Download 或任意可写文件夹。'
+      : 'Choose a folder before receiving files. Tap Open settings, then pick Download or any writable folder in Settings.';
   String get disconnectBeforeFolder => isZh
       ? '更改目标文件夹前请断开连接。'
       : 'Disconnect before changing the destination folder.';
