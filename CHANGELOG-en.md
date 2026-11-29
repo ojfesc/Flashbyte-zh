@@ -51,7 +51,6 @@ The first Chinese release, based on upstream `3.1.4`. That release still contain
 - Serialized frame writes, so heartbeats no longer race a chunk on the same socket
 - Added file-name sanitizing: prevents directory traversal, replaces characters Windows rejects, prefixes reserved device names, truncates by UTF-8 bytes
 - Discovery: per-source rate limit, 64 device cap, broadcast interval 2 s → 5 s, strict hello validation, serialized `stop` operations
-- TLS key generation moved to a worker isolate so first launch does not block the first frame; concurrent callers share one generation
 - Graceful disconnect gains a 4 s timeout; a resume reconnect no longer sends `transfer_cancelled`, so the peer keeps its partial file
 
 ### Device names
