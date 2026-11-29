@@ -213,7 +213,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _selectPrimaryColor(String colorName) async {
-    if (_appearanceController.useDynamicColors) {
+    if (_appearanceController.useDynamicColors && colorName != 'amoled') {
       return;
     }
     await _appearanceController.setPrimaryColorName(colorName);
@@ -330,7 +330,9 @@ class _SettingsPageState extends State<SettingsPage> {
                           isAmoledEntry ? l10n.amoled : _capitalize(entry.key),
                         ),
                         selected: isSelected,
-                        onSelected: _appearanceController.useDynamicColors
+                        onSelected:
+                            _appearanceController.useDynamicColors &&
+                                !isAmoledEntry
                             ? null
                             : (_) => _selectPrimaryColor(entry.key),
                         avatar: isAmoledEntry
