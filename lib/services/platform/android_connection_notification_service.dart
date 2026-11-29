@@ -841,7 +841,10 @@ class AndroidConnectionNotificationService with WidgetsBindingObserver {
     final fileId = _nextPendingOfferId();
     if (fileId == null) return;
     _foregroundServiceKeepAlive = true;
-    SocketService.instance.acceptTransfer(fileId);
+    final batchIds = _pendingBatchIds.isNotEmpty
+        ? List<String>.of(_pendingBatchIds)
+        : <String>[fileId];
+    SocketService.instance.acceptTransfers(batchIds);
     if (_pendingBatchIds.isNotEmpty) {
       _activeBatchIds
         ..clear()
