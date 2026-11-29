@@ -11,7 +11,7 @@ void main() {
       WidgetTester tester,
     ) async {
       // app.main() is async — await it so all initialization
-      // (notifications, TLS, appearance) completes before pumping.
+      // (notifications, appearance) completes before pumping.
       await app.main();
 
       // Give the widget tree time to build after runApp().
