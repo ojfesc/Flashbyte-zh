@@ -72,7 +72,7 @@ class AppLocalizations {
   String get backgroundRefreshGateMessage => isZh
       ? '关闭后台 App 刷新时，应用转入后台会被系统挂起，连接和传输会中断。请在设置中为 Flashbyte 开启后台 App 刷新。'
       : 'With Background App Refresh off, the system suspends the app in the background and interrupts connections and transfers. Turn it on for Flashbyte in Settings.';
-  String get goToSettings => isZh ? '前往' : 'Go';
+  String get goToSettings => isZh ? '去设置' : 'Open settings';
   String get goToEnable => isZh ? '去开启' : 'Open settings';
 
   // 通知权限引导
@@ -120,10 +120,16 @@ class AppLocalizations {
   String get downloadFolderSubtitle => isZh
       ? '接收到的文件将保存在此处。'
       : 'Files received on this device will be saved here.';
+  String get chooseDownloadFolderHint =>
+      isZh ? '点此选择接收文件夹' : 'Tap to choose a receive folder';
+  String get downloadFolderGateTitle =>
+      isZh ? '选择接收文件夹' : 'Choose a receive folder';
+  String get downloadFolderGateMessage => isZh
+      ? '接收文件前需要先选择一个文件夹。点“去设置”到设置页，选择 Download 下的 Flashbyte，或任意可写文件夹。'
+      : 'Choose a folder before receiving files. Tap Open settings, then pick Download/Flashbyte or any writable folder in Settings.';
   String get disconnectBeforeFolder => isZh
       ? '更改目标文件夹前请断开连接。'
       : 'Disconnect before changing the destination folder.';
-  String get resetFolder => isZh ? '重置文件夹' : 'Reset folder';
   String get trustedDevices => isZh ? '受信任的设备' : 'Trusted devices';
   String get trustedDevicesDescription => isZh
       ? '标记为受信任的发送方在发送文件时会自动接受。'
