@@ -13,7 +13,6 @@ import 'package:flashbyte/models/discovered_device.dart';
 import 'package:flashbyte/services/discovery/device_discovery_service.dart';
 import 'package:flashbyte/services/transfer/socket_service.dart';
 import 'package:flashbyte/services/transfer/clipboard_text_file.dart';
-import 'package:flashbyte/services/security/tls_identity_service.dart';
 import 'package:flashbyte/services/platform/android_document_service.dart';
 import 'package:flashbyte/services/platform/android_saf_service.dart';
 import 'package:flashbyte/models/user_facing_error.dart';
@@ -582,36 +581,18 @@ class _FileSelectionPageState extends State<FileSelectionPage>
     });
 
     try {
-      final useTLS = await AppSettings.getUseTls();
-      debugPrint('[RECEIVE] starting host (tls=$useTLS)');
       final port = await AppSettings.getPort();
+      debugPrint('[RECEIVE] starting host');
       if (!SocketService.instance.isHosting) {
-        await SocketService.instance.startHost(
-          '0.0.0.0',
-          port: port,
-          useTLS: useTLS,
-        );
+        await SocketService.instance.startHost('0.0.0.0', port: port);
       }
       debugPrint('[RECEIVE] host started');
       final name = deviceName ?? await AppSettings.getDeviceName();
       final id = _deviceId ?? await AppSettings.getDeviceId();
-      TlsIdentity? tlsIdentity;
-      try {
-        tlsIdentity = await TlsIdentityService.getOrCreateIdentity();
-        debugPrint(
-          '[RECEIVE] identity ready (fingerprint=${tlsIdentity.fingerprint.substring(0, 12)}…)',
-        );
-      } catch (e) {
-        debugPrint('[RECEIVE] identity load FAILED: $e');
-        if (useTLS) rethrow;
-      }
       await DeviceDiscoveryService.instance.startAdvertising(
         deviceId: id,
         name: name,
         port: port,
-        usesTls: useTLS,
-        certificateFingerprint: tlsIdentity?.fingerprint,
-        certificatePem: tlsIdentity?.certificatePem,
       );
       debugPrint('[RECEIVE] advertising started');
       receiveStarted = true;
@@ -658,20 +639,10 @@ class _FileSelectionPageState extends State<FileSelectionPage>
     final name = deviceName ?? await AppSettings.getDeviceName();
     final id = _deviceId ?? await AppSettings.getDeviceId();
     final port = await AppSettings.getPort();
-    final useTLS = await AppSettings.getUseTls();
-    TlsIdentity? tlsIdentity;
-    try {
-      tlsIdentity = await TlsIdentityService.getOrCreateIdentity();
-    } catch (e) {
-      debugPrint('[ADVERTISE] identity load failed: $e');
-    }
     await DeviceDiscoveryService.instance.startAdvertising(
       deviceId: id,
       name: name,
       port: port,
-      usesTls: useTLS,
-      certificateFingerprint: tlsIdentity?.fingerprint,
-      certificatePem: tlsIdentity?.certificatePem,
     );
   }
 
@@ -754,10 +725,6 @@ class _FileSelectionPageState extends State<FileSelectionPage>
   Future<void> _connectToReceiver(
     String ip, {
     int? advertisedPort,
-    bool? advertisedTls,
-    String? advertisedCertificateFingerprint,
-    String? advertisedCertificatePem,
-    String? advertisedDeviceId,
     DiscoveredDevice? receiverPreview,
   }) async {
     if (selectedFiles.isEmpty) {
@@ -779,25 +746,8 @@ class _FileSelectionPageState extends State<FileSelectionPage>
     try {
       await DeviceDiscoveryService.instance.stopAdvertising();
       receiveStarted = false;
-      final useTLS = await AppSettings.getUseTls();
-      if (advertisedTls != null && advertisedTls != useTLS) {
-        setState(() {
-          isConnectingToSender = false;
-          _selectedReceiverPreview = null;
-        });
-        await _showTlsMismatchDialog(localUsesTls: useTLS);
-        await _restartServer();
-        return;
-      }
       final port = advertisedPort ?? await AppSettings.getPort();
-      await _connectToHostWithStartupRetry(
-        ip,
-        port: port,
-        useTLS: useTLS,
-        trustedCertificatePem: advertisedCertificatePem,
-        expectedCertificateFingerprint: advertisedCertificateFingerprint,
-        trustedPeerId: advertisedDeviceId,
-      );
+      await _connectToHostWithStartupRetry(ip, port: port);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -815,30 +765,12 @@ class _FileSelectionPageState extends State<FileSelectionPage>
   Future<void> _connectToHostWithStartupRetry(
     String ip, {
     required int port,
-    required bool useTLS,
-    String? trustedCertificatePem,
-    String? expectedCertificateFingerprint,
-    String? trustedPeerId,
   }) async {
     try {
-      await SocketService.instance.connectToHost(
-        ip,
-        port: port,
-        useTLS: useTLS,
-        trustedCertificatePem: trustedCertificatePem,
-        expectedCertificateFingerprint: expectedCertificateFingerprint,
-        trustedPeerId: trustedPeerId,
-      );
+      await SocketService.instance.connectToHost(ip, port: port);
     } on SocketStartupCancelled {
       await Future<void>.delayed(const Duration(milliseconds: 120));
-      await SocketService.instance.connectToHost(
-        ip,
-        port: port,
-        useTLS: useTLS,
-        trustedCertificatePem: trustedCertificatePem,
-        expectedCertificateFingerprint: expectedCertificateFingerprint,
-        trustedPeerId: trustedPeerId,
-      );
+      await SocketService.instance.connectToHost(ip, port: port);
     }
   }
 
@@ -846,21 +778,7 @@ class _FileSelectionPageState extends State<FileSelectionPage>
     _connectToReceiver(
       device.address,
       advertisedPort: device.port,
-      advertisedTls: device.usesTls,
-      advertisedCertificateFingerprint: device.certificateFingerprint,
-      advertisedCertificatePem: device.certificatePem,
-      advertisedDeviceId: device.id,
       receiverPreview: device,
-    );
-  }
-
-  Future<void> _showTlsMismatchDialog({required bool localUsesTls}) {
-    final l10n = AppLocalizations.of(context);
-    return _showErrorDialog(
-      title: l10n.tlsSettingsDoNotMatch,
-      message: localUsesTls
-          ? l10n.tlsMismatchLocalOn
-          : l10n.tlsMismatchLocalOff,
     );
   }
 
@@ -1360,9 +1278,7 @@ class _FileSelectionPageState extends State<FileSelectionPage>
           icon: SocketService.instance.isHosting
               ? Icons.dns_rounded
               : Icons.portable_wifi_off_rounded,
-          label: SocketService.instance.isSecureHosting
-              ? l10n.secureServerRunning
-              : SocketService.instance.isHosting
+          label: SocketService.instance.isHosting
               ? l10n.serverRunning
               : l10n.serverStopped,
           emphasized: SocketService.instance.isHosting,
@@ -1948,7 +1864,7 @@ class _FileSelectionPageState extends State<FileSelectionPage>
                       ),
                       Text(
                         // 同名设备（同型号手机很常见）用地址区分，避免选错接收方。
-                        '${device.address} · ${device.usesTls ? l10n.localReceiverSecure : l10n.localReceiver}',
+                        '${device.address} · ${l10n.localReceiver}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
