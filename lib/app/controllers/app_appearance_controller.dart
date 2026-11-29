@@ -9,24 +9,23 @@ class AppAppearanceController extends ChangeNotifier {
 
   bool _useDynamicColors = false;
   String _primaryColorName = AppSettings.defaultPrimaryColorName;
-  bool _useDarkMode = true;
+  ThemeMode _themeMode = ThemeMode.system;
   bool _isLoaded = false;
 
   bool get isLoaded => _isLoaded;
   bool get useDynamicColors => _useDynamicColors;
   String get primaryColorName => _primaryColorName;
-  bool get useDarkMode => _useDarkMode;
+  ThemeMode get themeMode => _themeMode;
   bool get isAmoled => _primaryColorName == 'amoled';
-  ThemeMode get themeMode => _useDarkMode ? ThemeMode.dark : ThemeMode.light;
   MaterialColor get seedColor =>
       AppSettings.getPrimaryColorByName(_primaryColorName);
 
   Future<void> load() async {
     _useDynamicColors = await AppSettings.getDynamicColorsEnabled();
     _primaryColorName = await AppSettings.getPrimaryColorName();
-    _useDarkMode = await AppSettings.getUseDarkMode();
+    _themeMode = _parseThemeMode(await AppSettings.getThemeMode());
     if (isAmoled) {
-      _useDarkMode = true;
+      _themeMode = ThemeMode.dark;
       _useDynamicColors = false;
     }
     _isLoaded = true;
@@ -45,22 +44,30 @@ class AppAppearanceController extends ChangeNotifier {
     }
     _primaryColorName = colorName;
     if (colorName == 'amoled') {
-      _useDarkMode = true;
+      _themeMode = ThemeMode.dark;
       _useDynamicColors = false;
-      await AppSettings.setUseDarkMode(true);
+      await AppSettings.setThemeMode('dark');
       await AppSettings.setDynamicColorsEnabled(false);
     }
     await AppSettings.setPrimaryColorName(colorName);
     notifyListeners();
   }
 
-  Future<void> setUseDarkMode(bool value) async {
-    if (isAmoled && !value) {
+  Future<void> setThemeMode(ThemeMode mode) async {
+    if (isAmoled && mode != ThemeMode.dark) {
       return;
     }
-    _useDarkMode = value;
-    await AppSettings.setUseDarkMode(value);
+    _themeMode = mode;
+    await AppSettings.setThemeMode(mode.name);
     notifyListeners();
+  }
+
+  static ThemeMode _parseThemeMode(String value) {
+    return switch (value) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
   }
 
   ThemeData buildTheme({
