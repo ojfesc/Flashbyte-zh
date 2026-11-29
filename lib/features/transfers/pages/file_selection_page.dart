@@ -84,6 +84,7 @@ class _FileSelectionPageState extends State<FileSelectionPage>
   String? deviceName;
   String? _deviceModelName;
   String? _deviceId;
+  String? _localIpAddress;
   DiscoveredDevice? _selectedReceiverPreview;
   bool _selectedSenderUsesTls = false;
   List<DiscoveredDevice> discoveredDevices = const [];
@@ -136,6 +137,7 @@ class _FileSelectionPageState extends State<FileSelectionPage>
       if (mounted) {
         _initializeNetworking();
         unawaited(_refreshNetworkStatus());
+        unawaited(_loadLocalIpAddress());
       }
     });
   }
@@ -237,6 +239,9 @@ class _FileSelectionPageState extends State<FileSelectionPage>
         _networkIcon = Icons.signal_wifi_off_rounded;
       }
     });
+    if (previousNetworkMode != nextNetworkMode) {
+      unawaited(_loadLocalIpAddress());
+    }
     if (previousNetworkMode != null && previousNetworkMode != nextNetworkMode) {
       // 网络模式变化不再立刻结束会话：先给 WiFi 漫游/重连一个宽限期，避免
       // 两秒瞬断就把正在传输的会话停掉。真正的断链由 SocketService 的心跳和
@@ -2006,6 +2011,14 @@ class _FileSelectionPageState extends State<FileSelectionPage>
     return deviceName != null && deviceName != modelName;
   }
 
+  Future<void> _loadLocalIpAddress() async {
+    final address = await DeviceDiscoveryService.instance.localIpAddress();
+    if (!mounted || _localIpAddress == address) return;
+    setState(() {
+      _localIpAddress = address;
+    });
+  }
+
   Widget _buildReceiverIdentityCard() {
     final l10n = AppLocalizations.of(context);
     final colorScheme = Theme.of(context).colorScheme;
@@ -2077,6 +2090,31 @@ class _FileSelectionPageState extends State<FileSelectionPage>
                       focusedBorder: InputBorder.none,
                       contentPadding: EdgeInsets.zero,
                     ),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    spacing: 6,
+                    children: [
+                      Icon(
+                        Icons.lan_rounded,
+                        size: 14,
+                        color: colorScheme.onPrimaryContainer.withValues(
+                          alpha: 0.72,
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          '${l10n.ipAddress}: '
+                          '${_localIpAddress ?? l10n.unknownValue}',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: colorScheme.onPrimaryContainer.withValues(
+                                  alpha: 0.72,
+                                ),
+                              ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
