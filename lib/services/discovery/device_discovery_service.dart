@@ -135,18 +135,12 @@ class DeviceDiscoveryService {
     required String deviceId,
     required String name,
     required int port,
-    required bool usesTls,
-    String? certificateFingerprint,
-    String? certificatePem,
   }) {
     return _runLifecycleOperation(
       () => _startAdvertisingInternal(
         deviceId: deviceId,
         name: name,
         port: port,
-        usesTls: usesTls,
-        certificateFingerprint: certificateFingerprint,
-        certificatePem: certificatePem,
       ),
     );
   }
@@ -155,9 +149,6 @@ class DeviceDiscoveryService {
     required String deviceId,
     required String name,
     required int port,
-    required bool usesTls,
-    String? certificateFingerprint,
-    String? certificatePem,
   }) async {
     if (_advertisement != null &&
         _discoveryPort != null &&
@@ -173,11 +164,6 @@ class DeviceDiscoveryService {
     }
 
     _advertisingInstanceId = DateTime.now().microsecondsSinceEpoch.toString();
-    // NOTE: The full certificate PEM is deliberately NOT embedded in the
-    // periodic hello. A 2048-bit RSA cert pushes the datagram past the ~1500
-    // byte MTU, and IP-fragmented UDP broadcasts are dropped by many Wi-Fi
-    // stacks (notably Android). Peers instead verify the TLS handshake against
-    // `certFingerprint` via onBadCertificate.
     _advertisement = {
       'protocol': _protocol,
       'action': 'hello',
@@ -185,16 +171,13 @@ class DeviceDiscoveryService {
       'id': deviceId,
       'name': name,
       'port': port,
-      'tls': usesTls,
-      'certFingerprint': certificateFingerprint,
       'deviceType': Platform.isAndroid || Platform.isIOS
           ? DiscoveredDeviceType.phone.name
           : DiscoveredDeviceType.laptop.name,
     };
     if (kDebugMode) {
       debugPrint(
-        '[DISCOVERY] advertising name="$name" tls=$usesTls '
-        'fingerprint=${certificateFingerprint != null} '
+        '[DISCOVERY] advertising name="$name" '
         'bytes=${utf8.encode(jsonEncode(_advertisement!)).length}',
       );
     }
@@ -309,23 +292,12 @@ class DeviceDiscoveryService {
 
     final name = DeviceNameRules.sanitize(_readString(message['name']) ?? '');
     final port = _readPort(message['port']);
-    final usesTls = message['tls'] is bool ? message['tls'] as bool : null;
-    final certificateFingerprint = _readString(message['certFingerprint']);
-    // `cert` is optional for compatibility with older peers that still embed
-    // the PEM; fingerprint-based verification is the supported path.
-    final certificatePem = _readString(message['cert']);
     final instanceId = _readString(message['instanceId']);
-    if (name.isEmpty || port == null || usesTls == null) {
+    if (name.isEmpty || port == null) {
       if (kDebugMode) {
         debugPrint(
-          '[DISCOVERY] dropping hello id=$id (missing/invalid name, port or tls)',
+          '[DISCOVERY] dropping hello id=$id (missing/invalid name or port)',
         );
-      }
-      return;
-    }
-    if (usesTls && certificateFingerprint == null) {
-      if (kDebugMode) {
-        debugPrint('[DISCOVERY] dropping hello id=$id (tls w/o fingerprint)');
       }
       return;
     }
@@ -337,9 +309,7 @@ class DeviceDiscoveryService {
     }
     if (kDebugMode) {
       final shortId = id.length > 8 ? id.substring(0, 8) : id;
-      debugPrint(
-        '[DISCOVERY] hello from "$name" id=$shortId… tls=$usesTls',
-      );
+      debugPrint('[DISCOVERY] hello from "$name" id=$shortId…');
     }
     final deviceType = DiscoveredDeviceType.values.firstWhere(
       (type) => type.name == message['deviceType'],
@@ -351,10 +321,7 @@ class DeviceDiscoveryService {
       name: name,
       address: sourceAddress.address,
       port: port,
-      usesTls: usesTls,
       type: deviceType,
-      certificateFingerprint: certificateFingerprint,
-      certificatePem: certificatePem,
     );
     final previousDevice = _devices[id]?.device;
     _devices[id] = _SeenDevice(
@@ -694,10 +661,7 @@ class DeviceDiscoveryService {
         previous.name == next.name &&
         previous.address == next.address &&
         previous.port == next.port &&
-        previous.usesTls == next.usesTls &&
-        previous.type == next.type &&
-        previous.certificateFingerprint == next.certificateFingerprint &&
-        previous.certificatePem == next.certificatePem;
+        previous.type == next.type;
   }
 
   void _emitDevices() {
