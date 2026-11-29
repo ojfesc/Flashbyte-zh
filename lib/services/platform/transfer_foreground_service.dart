@@ -1,13 +1,14 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Keeps the process alive while a file transfer is running on Android.
 ///
 /// Without a foreground service Android is free to freeze or kill the process
 /// as soon as the activity is not visible, even when the battery optimisation
-/// exemption is granted. The service is started when the first file starts
-/// moving and stopped when the last one finishes or the connection ends.
+/// exemption is granted. The service is started when a transfer request arrives
+/// and stopped when the last request finishes or the connection ends.
 class TransferForegroundService {
   TransferForegroundService._();
 
@@ -15,17 +16,25 @@ class TransferForegroundService {
     'flashbyte/foreground_service',
   );
 
-  static Future<void> start() async {
+  /// Starts the service and reports whether Android accepted the request.
+  ///
+  /// A `false` result means the service is not running, usually because a
+  /// background start was rejected. The caller can retry once the app becomes
+  /// visible again.
+  static Future<bool> start() async {
     if (!Platform.isAndroid) {
-      return;
+      return false;
     }
     try {
-      await _channel.invokeMethod<void>('start');
+      final started = await _channel.invokeMethod<bool>('start');
+      return started ?? false;
     } on MissingPluginException {
       // Older installation without the native service.
-    } on PlatformException {
-      // Starting a foreground service is best effort; the transfer still works
-      // while the app is visible.
+      debugPrint('[FGS] foreground service channel is missing');
+      return false;
+    } on PlatformException catch (error) {
+      debugPrint('[FGS] start failed: ${error.code} ${error.message}');
+      return false;
     }
   }
 
@@ -37,8 +46,8 @@ class TransferForegroundService {
       await _channel.invokeMethod<void>('stop');
     } on MissingPluginException {
       // Nothing to stop.
-    } on PlatformException {
-      // The system may have stopped the service already.
+    } on PlatformException catch (error) {
+      debugPrint('[FGS] stop failed: ${error.code} ${error.message}');
     }
   }
 }
