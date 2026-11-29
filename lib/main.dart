@@ -14,7 +14,6 @@ import 'package:flashbyte/app/controllers/app_locale_controller.dart';
 import 'package:flashbyte/app/controllers/app_motion_controller.dart';
 import 'package:flashbyte/l10n/app_localizations.dart';
 import 'package:flashbyte/services/security/tls_identity_service.dart';
-import 'package:flashbyte/services/security/trusted_devices_service.dart';
 import 'package:flashbyte/services/transfer/clipboard_text_file.dart';
 import 'package:flashbyte/features/settings/settings_page.dart';
 import 'package:flashbyte/features/transfers/pages/file_selection_page.dart';
@@ -229,7 +228,6 @@ class _StartupEffectsState extends State<StartupEffects> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(AndroidConnectionNotificationService.instance.initialize());
-      unawaited(TrustedDevicesService.instance.load());
       unawaited(
         cleanupClipboardTextFiles(before: _appLaunchTime ?? DateTime.now()),
       );
