@@ -19,7 +19,6 @@
 
 ## Features
 
-- **TLS encryption**: send over an encrypted connection, with peer identity checked by certificate fingerprint.
 - **Cross-platform**: Android, iOS, Windows, macOS and Linux talk to each other.
 - **Local network only**: works without Wi-Fi access; a hotspot between two devices is enough.
 - **Lossless, no size limit**: raw bytes, any file type, any size.
@@ -491,8 +490,6 @@ The fork speaks the same protocol as upstream (`flashbyte-discovery-v1` and the 
 Identical to upstream `3.1.4`:
 
 - Discovery and transfer protocol: UDP broadcast discovery, long-lived TCP connections, frame format and command set
-- TLS switch, certificate fingerprint verification, identity exchanged on first connection
-- Trusted device list (keyed by certificate fingerprint) and "Always accept from…"
 - Device-name reset and receiver name editing
 - Android reads only `content://` URIs through SAF; plain paths are read directly
 - Desktop drag and drop: dropping files into the window queues them for sending (Windows / macOS / Linux)
@@ -536,7 +533,6 @@ Identical to upstream `3.1.4`:
 - Write-failure memory: `isFrameWriterFailed` lets the heartbeat fail fast instead of awaiting a write that can never succeed
 - `packages/flashbyte_core/lib/utils/file_utils.dart`: file-name sanitizing (strip path separators to prevent directory traversal, replace characters Windows rejects, prefix reserved Windows device names, truncate by UTF-8 bytes)
 - Discovery: per-source rate limit (60 messages per second window), 64 device cap, broadcast interval 2 s → 5 s, strict hello validation, serialized `stop` operations
-- `tls_identity_service.dart`: RSA generation moved to a worker isolate so first launch does not block the first frame; concurrent callers share one generation
 - `socket_service.dart`: `stopConnectionGracefully` has a 4 s timeout; only fatal errors end the session state; a resume reconnect no longer sends `transfer_cancelled`, so the receiver keeps its partial file
 - Broadcast failures no longer catch `SocketException` only — other exceptions are skipped and retried on the next heartbeat
 
@@ -648,7 +644,7 @@ Scope: file-by-file comparison against the upstream `v3.1.4` source (excluding `
 | iOS / macOS | `ios/Runner.xcodeproj/project.pbxproj`, `ios/Runner/AppDelegate.swift`, `ios/Runner/Info.plist`, `macos/Runner.xcodeproj/project.pbxproj`, `macos/Runner/AppDelegate.swift`, `macos/Runner/Info.plist`, `macos/Runner/MainFlutterWindow.swift` |
 | Linux / Windows window | `linux/runner/my_application.cc`, `windows/runner/main.cpp`, `windows/runner/flutter_window.cpp` |
 | UI and localization | `lib/main.dart`, `lib/app/app_settings.dart`, `lib/features/settings/settings_page.dart`, `lib/features/transfers/pages/file_selection_page.dart`, `lib/features/transfers/pages/incoming_transfer_offer_page.dart`, `lib/features/transfers/pages/outgoing_transfer_offer_page.dart`, `lib/features/transfers/pages/tcp_chat_page.dart`, `lib/features/transfers/widgets/transfer_widget.dart`, `lib/features/transfers/widgets/file_preview_widget.dart` |
-| Transfer, discovery and security | `lib/services/transfer/file_transfer_isolate.dart`, `lib/services/transfer/socket_service.dart`, `lib/services/discovery/device_discovery_service.dart`, `lib/services/security/tls_identity_service.dart` |
+| Transfer, discovery and security | `lib/services/transfer/file_transfer_isolate.dart`, `lib/services/transfer/socket_service.dart`, `lib/services/discovery/device_discovery_service.dart` |
 | `flashbyte_core` | `lib/protocol/frame_protocol.dart`, `lib/utils/file_utils.dart`, `lib/utils/utils.dart`, `lib/adapters/output_target_adapter.dart`, `lib/identity/device_identity.dart`, `lib/identity/identity.dart` |
 | Tests | `packages/flashbyte_core/test/frame_protocol_test.dart`, `packages/flashbyte_core/test/file_utils_test.dart`, `packages/flashbyte_core/test/device_identity_test.dart`, `test/features/transfers/transfer_widget_test.dart` |
 
