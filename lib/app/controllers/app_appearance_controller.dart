@@ -68,7 +68,9 @@ class AppAppearanceController extends ChangeNotifier {
     required ColorScheme? dynamicScheme,
   }) {
     if (isAmoled && brightness == Brightness.dark) {
-      return _buildAmoledTheme();
+      return _buildAmoledTheme(
+        dynamicScheme: _useDynamicColors ? dynamicScheme : null,
+      );
     }
 
     final seedColor = AppSettings.getPrimaryColorByName(_primaryColorName);
@@ -88,9 +90,9 @@ class AppAppearanceController extends ChangeNotifier {
     );
   }
 
-  /// Pure monochrome AMOLED theme: black, near-white, and grey only.
-  /// No hue — zero saturation. Primary accent uses the AMOLED white.
-  ThemeData _buildAmoledTheme() {
+  /// AMOLED keeps black surfaces and near-white text, and borrows only
+  /// accent roles from the dynamic color scheme when it is enabled.
+  ThemeData _buildAmoledTheme({ColorScheme? dynamicScheme}) {
     final amoledScheme =
         ColorScheme.fromSeed(
           seedColor: const Color(0xFF8A8A8A),
@@ -138,10 +140,47 @@ class AppAppearanceController extends ChangeNotifier {
           surfaceDim: const Color(0xFF000000),
         );
 
+    final accentScheme =
+        dynamicScheme?.brightness == Brightness.dark ? dynamicScheme : null;
+    final scheme = accentScheme == null
+        ? amoledScheme
+        : amoledScheme.copyWith(
+            primary: accentScheme.primary,
+            onPrimary: accentScheme.onPrimary,
+            primaryContainer: accentScheme.primaryContainer,
+            onPrimaryContainer: accentScheme.onPrimaryContainer,
+            inversePrimary: accentScheme.inversePrimary,
+            secondary: accentScheme.secondary,
+            onSecondary: accentScheme.onSecondary,
+            secondaryContainer: accentScheme.secondaryContainer,
+            onSecondaryContainer: accentScheme.onSecondaryContainer,
+            tertiary: accentScheme.tertiary,
+            onTertiary: accentScheme.onTertiary,
+            tertiaryContainer: accentScheme.tertiaryContainer,
+            onTertiaryContainer: accentScheme.onTertiaryContainer,
+            error: accentScheme.error,
+            onError: accentScheme.onError,
+            errorContainer: accentScheme.errorContainer,
+            onErrorContainer: accentScheme.onErrorContainer,
+            primaryFixed: accentScheme.primaryFixed,
+            onPrimaryFixed: accentScheme.onPrimaryFixed,
+            primaryFixedDim: accentScheme.primaryFixedDim,
+            onPrimaryFixedVariant: accentScheme.onPrimaryFixedVariant,
+            secondaryFixed: accentScheme.secondaryFixed,
+            onSecondaryFixed: accentScheme.onSecondaryFixed,
+            secondaryFixedDim: accentScheme.secondaryFixedDim,
+            onSecondaryFixedVariant: accentScheme.onSecondaryFixedVariant,
+            tertiaryFixed: accentScheme.tertiaryFixed,
+            onTertiaryFixed: accentScheme.onTertiaryFixed,
+            tertiaryFixedDim: accentScheme.tertiaryFixedDim,
+            onTertiaryFixedVariant: accentScheme.onTertiaryFixedVariant,
+            surfaceTint: accentScheme.primary,
+          );
+
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
-      colorScheme: amoledScheme,
+      colorScheme: scheme,
       scaffoldBackgroundColor: const Color(0xFF000000),
       canvasColor: const Color(0xFF000000),
     );
