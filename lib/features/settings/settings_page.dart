@@ -213,7 +213,8 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _selectPrimaryColor(String colorName) async {
-    if (_appearanceController.useDynamicColors && colorName != 'amoled') {
+    // 动态取色开启后由系统配色接管，此时不接受任何主题色切换。
+    if (_appearanceController.useDynamicColors) {
       return;
     }
     await _appearanceController.setPrimaryColorName(colorName);
@@ -330,9 +331,8 @@ class _SettingsPageState extends State<SettingsPage> {
                           isAmoledEntry ? l10n.amoled : _capitalize(entry.key),
                         ),
                         selected: isSelected,
-                        onSelected:
-                            _appearanceController.useDynamicColors &&
-                                !isAmoledEntry
+                        // 动态取色开启时统一禁用主题色，AMOLED 不再例外。
+                        onSelected: _appearanceController.useDynamicColors
                             ? null
                             : (_) => _selectPrimaryColor(entry.key),
                         avatar: isAmoledEntry
