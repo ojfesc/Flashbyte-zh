@@ -58,6 +58,22 @@ class DeviceDiscoveryService {
   List<DiscoveredDevice> get devices =>
       List.unmodifiable(_devices.values.map((entry) => entry.device));
 
+  /// Returns the first usable IPv4 address of this device, or null.
+  Future<String?> localIpAddress() async {
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+      );
+      for (final interface in interfaces.where(_isUsableInterface)) {
+        for (final address in interface.addresses.where(_isUsableAddress)) {
+          return address.address;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<T> _runLifecycleOperation<T>(Future<T> Function() operation) async {
     final previousOperation = _lifecycleOperation;
     final operationCompleter = Completer<void>();
