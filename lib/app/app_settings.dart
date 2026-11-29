@@ -17,6 +17,8 @@ class AppSettings {
   static const String dynamicColorsEnabledKey = 'dynamicColorsEnabled';
   static const String primaryColorKey = 'primaryColor';
   static const String useDarkModeKey = 'useDarkMode';
+  static const String themeModeKey = 'themeMode';
+  static const String defaultThemeMode = 'system';
   static const String disableAnimationsKey = 'disableAnimations';
   static const String disableReceiveShapeAnimationKey =
       'disableReceiveShapeAnimation';
@@ -201,14 +203,24 @@ class AppSettings {
     await prefs.setString(languageKey, code);
   }
 
-  static Future<bool> getUseDarkMode() async {
+  static Future<String> getThemeMode() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(useDarkModeKey) ?? true;
+    final saved = prefs.getString(themeModeKey);
+    if (saved != null &&
+        (saved == 'system' || saved == 'light' || saved == 'dark')) {
+      return saved;
+    }
+    // 旧版本只有布尔值：迁移成明确的浅色/深色；全新安装默认跟随系统。
+    final legacyDarkMode = prefs.getBool(useDarkModeKey);
+    if (legacyDarkMode != null) {
+      return legacyDarkMode ? 'dark' : 'light';
+    }
+    return defaultThemeMode;
   }
 
-  static Future<void> setUseDarkMode(bool value) async {
+  static Future<void> setThemeMode(String mode) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(useDarkModeKey, value);
+    await prefs.setString(themeModeKey, mode);
   }
 
   static Future<bool> getDisableAnimations() async {
