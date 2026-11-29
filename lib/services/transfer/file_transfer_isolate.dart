@@ -7,7 +7,6 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flashbyte/services/platform/android_saf_service.dart';
-import 'package:flashbyte/services/security/tls_identity_service.dart';
 import 'package:flashbyte_core/flashbyte_core.dart' as core;
 
 import 'package:flutter/foundation.dart';
@@ -161,57 +160,22 @@ void fileReceiverIsolate(List<Object> args) {
 
       try {
         if (command['command'] == 'connect') {
-          final useTLS = command['useTLS'] ?? false;
           currentDownloadDirectory = command['downloadDirectory'] as String?;
           final localPeerInfo = <String, dynamic>{
             'type': 'peer_info',
             'name': command['deviceName'],
             'deviceType': command['deviceType'],
             'port': command['listeningPort'],
-            'tls': useTLS,
-            'certFingerprint': command['certificateFingerprint'],
             'autoReceive': command['autoReceive'] == true,
           };
           localPeerInfoSnapshot = localPeerInfo;
 
           if (command['mode'] == 'host') {
-            SecurityContext? securityContext;
-            if (useTLS) {
-              try {
-                final certPath = command['certPath'] as String?;
-                final keyPath = command['keyPath'] as String?;
-
-                if (certPath != null && keyPath != null) {
-                  securityContext = SecurityContext(withTrustedRoots: false);
-                  securityContext.useCertificateChain(certPath);
-                  securityContext.usePrivateKey(keyPath);
-                } else {
-                  throw Exception('Generated certificate files not found.');
-                }
-              } catch (e) {
-                toUiSendPort.send({
-                  'status': 'error',
-                  'fatal': 'true',
-                  'message': 'Failed to load certificate: ${e.toString()}',
-                });
-                return;
-              }
-            }
-
-            if (useTLS) {
-              serverSocket = await SecureServerSocket.bind(
-                "0.0.0.0",
-                command['port'],
-                securityContext!,
-                shared: true,
-              );
-            } else {
-              serverSocket = await ServerSocket.bind(
-                "0.0.0.0",
-                command['port'],
-                shared: true,
-              );
-            }
+            serverSocket = await ServerSocket.bind(
+              "0.0.0.0",
+              command['port'],
+              shared: true,
+            );
 
             toUiSendPort.send({
               'status': 'hosting',
@@ -231,18 +195,13 @@ void fileReceiverIsolate(List<Object> args) {
                 savedClientSocket = socket;
                 core.configureSocketForTransfer(savedClientSocket);
                 clientSocket = socket;
-                if (useTLS) {
-                  // TLS handshake already verified the client — notify UI immediately
-                  toUiSendPort.send({'status': 'client_connected'});
-                } else {
-                  // Non-TLS: notify UI that a client is connecting (probe in progress)
-                  toUiSendPort.send({'status': 'client_connecting'});
-                }
-                // Non-TLS servers wait for probe before sending client_connected
+                // The host waits for the client probe before declaring the
+                // connection established.
+                toUiSendPort.send({'status': 'client_connecting'});
                 _handleSocketConnection(
                   savedClientSocket,
                   toUiSendPort,
-                  waitForProbe: !useTLS,
+                  waitForProbe: true,
                   getDownloadDirectory: () => currentDownloadDirectory,
                   shouldSuppressConnectionErrors: () =>
                       localDisconnectRequested,
@@ -266,143 +225,51 @@ void fileReceiverIsolate(List<Object> args) {
               },
             );
           } else if (command['mode'] == 'client') {
-            SecurityContext? securityContext;
-            final expectedCertificateFingerprint =
-                command['expectedCertificateFingerprint'] as String?;
-            if (useTLS) {
-              try {
-                final certPath = command['certPath'] as String?;
-                final keyPath = command['keyPath'] as String?;
-                final trustedCertPath = command['trustedCertPath'] as String?;
-                // A pre-trusted peer certificate is optional: when absent the
-                // default context is used and the self-signed peer certificate
-                // is accepted by onBadCertificate after matching
-                // expectedCertificateFingerprint.
-                if (trustedCertPath != null &&
-                    File(trustedCertPath).existsSync()) {
-                  securityContext = SecurityContext(withTrustedRoots: false);
-                  securityContext.setTrustedCertificates(trustedCertPath);
-                }
-                if (certPath != null &&
-                    keyPath != null &&
-                    File(certPath).existsSync() &&
-                    File(keyPath).existsSync()) {
-                  securityContext ??= SecurityContext(withTrustedRoots: false);
-                  securityContext.useCertificateChain(certPath);
-                  securityContext.usePrivateKey(keyPath);
-                }
-              } catch (e) {
-                rethrow;
-              }
-            }
-
             try {
               dynamic finalSocket;
 
-              if (useTLS) {
-                final rawSocket = await Socket.connect(
-                  command['host'],
-                  command['port'],
-                );
-                finalSocket = await SecureSocket.secure(
-                  rawSocket,
-                  host: TlsIdentityService.certificateCommonName,
-                  context: securityContext,
-                  onBadCertificate: (certificate) {
-                    if (expectedCertificateFingerprint == null) {
-                      return false;
-                    }
+              // Send a probe, then hand off to _handleSocketConnection which
+              // processes the response and all subsequent file frames.
+              finalSocket = await Socket.connect(
+                command['host'],
+                command['port'],
+              );
+              core.configureSocketForTransfer(finalSocket);
+              final probeMsg = jsonEncode({'type': 'probe'});
+              final probeBytes = utf8.encode(probeMsg);
+              final header = ByteData(8);
+              header.setUint32(0, probeBytes.length, Endian.big);
+              header.setUint32(4, 0, Endian.big);
+              finalSocket.add(header.buffer.asUint8List());
+              finalSocket.add(probeBytes);
 
-                    final actualFingerprint =
-                        TlsIdentityService.certificateFingerprint(
-                          certificate.pem,
-                        );
-                    return actualFingerprint == expectedCertificateFingerprint;
-                  },
-                );
-                final peerCertificate = finalSocket.peerCertificate;
-                if (expectedCertificateFingerprint != null &&
-                    peerCertificate != null) {
-                  final actualFingerprint =
-                      TlsIdentityService.certificateFingerprint(
-                        peerCertificate.pem,
-                      );
-                  if (actualFingerprint != expectedCertificateFingerprint) {
-                    throw Exception(
-                      'The receiver TLS certificate fingerprint did not match discovery.',
-                    );
+              clientSocket = finalSocket;
+              // _handleSocketConnection processes the probe response as the
+              // first incoming message and sends connected_to_host when ready.
+              _handleSocketConnection(
+                clientSocket!,
+                toUiSendPort,
+                waitForProbe: true,
+                getDownloadDirectory: () => currentDownloadDirectory,
+                shouldSuppressConnectionErrors: () =>
+                    localDisconnectRequested,
+                shouldCancelReceivingFile: (fileId) =>
+                    locallyCancelledTransfers.contains(fileId),
+                localPeerInfo: localPeerInfo,
+                onRemoteTransferPaused: handleRemoteTransferPaused,
+                onRemoteTransferResumed: handleRemoteTransferResumed,
+                onRemoteTransferCancelled: handleRemoteTransferCancelled,
+                onRemoteTransferAccepted: handleRemoteTransferAccepted,
+                onRemoteTransferOffset: (fileId, offset) {
+                  remoteResumeOffsets[fileId] = offset;
+                },
+                onRemoteTransferDeclined: handleRemoteTransferDeclined,
+                onTransferAcknowledged: (fileId) {
+                  if (sendingFileId == fileId) {
+                    sendingFileId = null;
                   }
-                }
-                core.configureSocketForTransfer(finalSocket);
-                clientSocket = finalSocket;
-                toUiSendPort.send({'status': 'connected_to_host'});
-                _handleSocketConnection(
-                  clientSocket!,
-                  toUiSendPort,
-                  getDownloadDirectory: () => currentDownloadDirectory,
-                  shouldSuppressConnectionErrors: () =>
-                      localDisconnectRequested,
-                  shouldCancelReceivingFile: (fileId) =>
-                      locallyCancelledTransfers.contains(fileId),
-                  localPeerInfo: localPeerInfo,
-                  onRemoteTransferPaused: handleRemoteTransferPaused,
-                  onRemoteTransferResumed: handleRemoteTransferResumed,
-                  onRemoteTransferCancelled: handleRemoteTransferCancelled,
-                  onRemoteTransferAccepted: handleRemoteTransferAccepted,
-                  onRemoteTransferOffset: (fileId, offset) {
-                    remoteResumeOffsets[fileId] = offset;
-                  },
-                  onRemoteTransferDeclined: handleRemoteTransferDeclined,
-                  onTransferAcknowledged: (fileId) {
-                    if (sendingFileId == fileId) {
-                      sendingFileId = null;
-                    }
-                  },
-                );
-              } else {
-                // Non-TLS: send probe, then hand off to _handleSocketConnection
-                // which handles both the probe response and subsequent file transfers
-                finalSocket = await Socket.connect(
-                  command['host'],
-                  command['port'],
-                );
-                core.configureSocketForTransfer(finalSocket);
-                final probeMsg = jsonEncode({'type': 'probe', 'tls': false});
-                final probeBytes = utf8.encode(probeMsg);
-                final header = ByteData(8);
-                header.setUint32(0, probeBytes.length, Endian.big);
-                header.setUint32(4, 0, Endian.big);
-                finalSocket.add(header.buffer.asUint8List());
-                finalSocket.add(probeBytes);
-
-                clientSocket = finalSocket;
-                // _handleSocketConnection will process the probe response as the
-                // first incoming message and send 'connected_to_host' when verified
-                _handleSocketConnection(
-                  clientSocket!,
-                  toUiSendPort,
-                  waitForProbe: true,
-                  getDownloadDirectory: () => currentDownloadDirectory,
-                  shouldSuppressConnectionErrors: () =>
-                      localDisconnectRequested,
-                  shouldCancelReceivingFile: (fileId) =>
-                      locallyCancelledTransfers.contains(fileId),
-                  localPeerInfo: localPeerInfo,
-                  onRemoteTransferPaused: handleRemoteTransferPaused,
-                  onRemoteTransferResumed: handleRemoteTransferResumed,
-                  onRemoteTransferCancelled: handleRemoteTransferCancelled,
-                  onRemoteTransferAccepted: handleRemoteTransferAccepted,
-                  onRemoteTransferOffset: (fileId, offset) {
-                    remoteResumeOffsets[fileId] = offset;
-                  },
-                  onRemoteTransferDeclined: handleRemoteTransferDeclined,
-                  onTransferAcknowledged: (fileId) {
-                    if (sendingFileId == fileId) {
-                      sendingFileId = null;
-                    }
-                  },
-                );
-              }
+                },
+              );
             } catch (e) {
               toUiSendPort.send({
                 'status': 'error',
@@ -411,7 +278,6 @@ void fileReceiverIsolate(List<Object> args) {
                   error: e,
                   host: command['host'] as String?,
                   port: command['port'] as int?,
-                  useTLS: useTLS,
                 ),
               });
             }
@@ -1630,7 +1496,6 @@ void _handleSocketConnection(
 
   // 最近一次收到对端数据的时间；心跳据此判断链路是否还活着。
   var lastInboundAt = DateTime.now();
-  final localUsesTls = localPeerInfo['tls'] == true;
 
   // 清理长期没人续传的 partial 文件；失败不影响本次连接。
   unawaited(
@@ -1756,14 +1621,6 @@ void _handleSocketConnection(
     });
   }
 
-  String tlsHandshakeFailureMessage() {
-    if (localUsesTls) {
-      return 'This device has TLS enabled, but the other device appears to have TLS disabled. Disable TLS on this device, or enable TLS on the other device, then try again.';
-    }
-
-    return 'This device has TLS disabled, but the other device appears to require TLS. Enable TLS on this device, or disable TLS on the other device, then try again.';
-  }
-
   void sendProgress({bool force = false}) {
     final totalBytes = fileBytesLength;
     final header = activeFileHeader;
@@ -1813,32 +1670,14 @@ void _handleSocketConnection(
         }
         sendConnectionError(
           headerJson['error'] as String? ??
-              'Could not establish the connection. Check the TLS setting on both devices.',
+              'Could not establish the connection.',
         );
         closeSocket();
         return false;
       }
 
       if (headerJson['type'] == 'probe') {
-        final clientWantsTls = headerJson['tls'] == true;
-        final response = clientWantsTls
-            ? {
-                'ok': false,
-                'error':
-                    'This device has TLS disabled, but the connecting device has TLS enabled. Enable TLS on this device, or ask the other device to disable TLS, then try again.',
-              }
-            : {'ok': true, 'tls': false};
-        sendControlFrame(response);
-
-        if (clientWantsTls) {
-          sendConnectionError(
-            'This device has TLS disabled, but the connecting device has TLS enabled. Enable TLS on this device, or ask the other device to disable TLS, then try again.',
-            fatal: false,
-          );
-          closeSocket();
-          return false;
-        }
-
+        sendControlFrame({'ok': true});
         sendLocalPeerInfo();
         toUiSendPort.send({'status': 'client_connected'});
         return true;
@@ -1862,10 +1701,6 @@ void _handleSocketConnection(
               ? 'laptop'
               : 'phone',
           'port': headerJson['port'] is int ? headerJson['port'] : null,
-          'tls': headerJson['tls'] == true,
-          'certFingerprint': headerJson['certFingerprint'] is String
-              ? headerJson['certFingerprint']
-              : null,
           'autoReceive': headerJson['autoReceive'] == true,
           'address': socket.remoteAddress.address,
         });
@@ -2459,7 +2294,7 @@ void _handleSocketConnection(
   if (waitForProbe) {
     Future.delayed(const Duration(seconds: 5), () {
       if (!probeHandled && !(shouldSuppressConnectionErrors?.call() ?? false)) {
-        sendConnectionError(tlsHandshakeFailureMessage());
+        sendConnectionError('Connection handshake timed out.');
         closeSocket();
       }
     });
@@ -2502,7 +2337,7 @@ void _handleSocketConnection(
       }
 
       if (!probeHandled && !connectionErrorSent && !suppressErrors) {
-        sendConnectionError(tlsHandshakeFailureMessage());
+        sendConnectionError('Connection handshake timed out.');
       } else if (!connectionErrorSent &&
           !gracefulDisconnect &&
           !suppressErrors) {
@@ -2527,7 +2362,7 @@ void _handleSocketConnection(
       }
 
       if (!probeHandled && !suppressErrors) {
-        sendConnectionError(tlsHandshakeFailureMessage());
+        sendConnectionError('Connection handshake timed out.');
       } else if (!connectionErrorSent &&
           !gracefulDisconnect &&
           !suppressErrors) {
