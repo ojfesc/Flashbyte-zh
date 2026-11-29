@@ -55,7 +55,6 @@ class AppLocalizations {
   String get batteryOptimizationMessage => isZh
       ? '请关闭 Flashbyte 的电池优化，以便活动连接和文件传输在后台继续运行。'
       : 'Disable battery optimization for Flashbyte so active connections and file transfers can keep running in the background.';
-  String get doNotShowAgain => isZh ? '不再显示' : 'Do not show again';
   String get notNow => isZh ? '暂时不要' : 'Not now';
   String get disable => isZh ? '关闭' : 'Disable';
 
@@ -97,13 +96,6 @@ class AppLocalizations {
 
   // 设置页 - 连接
   String get connection => isZh ? '连接' : 'Connection';
-  String get tlsEncryption => isZh ? 'TLS 加密' : 'TLS Encryption';
-  String get tlsEncryptionSubtitle => isZh
-      ? '使用本设备生成的唯一证书加密传输。'
-      : 'Encrypt transfers with a unique certificate generated on this device.';
-  String get disconnectBeforeTls => isZh
-      ? '更改 TLS 设置前请断开连接。'
-      : 'Disconnect before changing TLS settings.';
   String get port => isZh ? '端口' : 'Port';
   String get portSubtitle => isZh ? '用于托管和连接。' : 'Used for both hosting and connecting.';
   String get disconnectBeforePort => isZh
@@ -129,12 +121,6 @@ class AppLocalizations {
       : 'Accept incoming files immediately without showing approval pages on either device.';
 
   // 设置页 - 对话框与提示
-  String get tlsDialogTitle => isZh ? 'TLS 加密' : 'TLS Encryption';
-  String get tlsDialogContent => isZh
-      ? '禁用 TLS 时，发送和接收设备必须具有相同设置。\n\n请确保另一台设备也关闭了 TLS，否则连接将失败。'
-      : 'When TLS is disabled, both the sending and receiving device must have the same setting.\n\n'
-          'Make sure the other device also has TLS turned OFF, otherwise the connection will fail.';
-  String get continueText => isZh ? '继续' : 'Continue';
   String get portRangeError =>
       isZh ? '端口必须在 1 到 65535 之间。' : 'Port must be between 1 and 65535.';
   String get folderUnavailable =>
@@ -162,7 +148,6 @@ class AppLocalizations {
   String get connectedThroughVpn => isZh ? '已通过 VPN 连接' : 'Connected through VPN';
   String get noNetworkConnection => isZh ? '无网络连接' : 'No network connection';
   String get serverRunning => isZh ? '服务器运行中' : 'Server running';
-  String get secureServerRunning => isZh ? '安全服务器运行中' : 'Secure server running';
   String get serverStopped => isZh ? '服务器已停止' : 'Server stopped';
   String get pickFiles => isZh ? '选择文件' : 'Pick files';
   String get changeFiles => isZh ? '更换文件' : 'Change files';
@@ -196,7 +181,6 @@ class AppLocalizations {
   String get makeSureOtherDeviceOpen => isZh
       ? '请确保另一台设备打开接收并连接到同一网络。'
       : 'Make sure the other device is open on Receive and connected to this network.';
-  String get localReceiverSecure => isZh ? '本地接收方 - 安全' : 'Local receiver - secure';
   String get localReceiver => isZh ? '本地接收方' : 'Local receiver';
   String get visibleAs => isZh ? '可见名称' : 'Visible as';
   String get creatingYourName => isZh ? '正在创建你的名称…' : 'Creating your name...';
@@ -230,14 +214,6 @@ class AppLocalizations {
   String couldNotConnectToReceiver(Object error) => isZh
       ? '无法连接到接收方：\n$error'
       : 'Could not connect to receiver:\n$error';
-  String get tlsSettingsDoNotMatch =>
-      isZh ? 'TLS 设置不匹配' : 'TLS Settings Do Not Match';
-  String get tlsMismatchLocalOn => isZh
-      ? '此设备已启用 TLS，但所选设备已禁用 TLS。\n\n请关闭此设备的 TLS，或在另一台设备上启用 TLS，然后重试。'
-      : 'This device has TLS enabled, but the selected device has TLS disabled.\n\nDisable TLS on this device, or enable TLS on the other device, then try again.';
-  String get tlsMismatchLocalOff => isZh
-      ? '此设备已禁用 TLS，但所选设备已启用 TLS。\n\n请启用此设备的 TLS，或在另一台设备上禁用 TLS，然后重试。'
-      : 'This device has TLS disabled, but the selected device has TLS enabled.\n\nEnable TLS on this device, or disable TLS on the other device, then try again.';
   String get selectAtLeastOneFile => isZh ? '请先选择至少一个文件' : 'Select at least one file first';
   String get unknownError => isZh ? '未知错误' : 'Unknown error';
   String get cannotReadFolder =>
@@ -280,8 +256,6 @@ class AppLocalizations {
       : 'The connection ended before a decision was made.';
   String get desktopOrLaptop => isZh ? '桌面或笔记本电脑' : 'Desktop or laptop';
   String get phone => isZh ? '手机' : 'Phone';
-  String get tlsEnabled => isZh ? '已启用 TLS' : 'TLS enabled';
-  String get unencrypted => isZh ? '未加密' : 'Unencrypted';
   String portLabel(int port) => isZh ? '端口 $port' : 'Port $port';
   String get addressPending => isZh ? '地址待定' : 'Address pending';
 
@@ -319,7 +293,6 @@ class AppLocalizations {
       : 'This session ended. Go back to reconnect before sending more files.';
   String get ipAddress => isZh ? 'IP 地址' : 'IP address';
   String get device => isZh ? '设备' : 'Device';
-  String get security => isZh ? '安全' : 'Security';
   String get phoneOrTablet => isZh ? '手机或平板' : 'Phone or tablet';
   String get unknownValue => isZh ? '未知' : 'Unknown';
   String get connectionLost => isZh ? '连接已断开' : 'Connection lost';
@@ -398,12 +371,6 @@ class AppLocalizations {
       ? '无法连接接收方。请检查 IP 地址、端口、Wi-Fi 以及接收方是否就绪。'
       : 'Could not reach the receiver. Check the IP address, port, Wi-Fi, and that the receiver is ready.';
   String get invalidIpAddress => isZh ? 'IP 地址格式不正确。' : 'That IP address does not look valid.';
-  String get tlsSettingsMismatch => isZh
-      ? 'TLS 设置不匹配。请确保两台设备同时启用或禁用 TLS，然后重试。'
-      : 'The TLS settings do not match. Make sure TLS is enabled or disabled on both devices, then try again.';
-  String get tlsCertificateLoadFailed => isZh
-      ? '无法加载 TLS 证书。请检查 TLS 证书设置后重试。'
-      : 'The TLS certificate could not be loaded. Check the TLS certificate settings and try again.';
   String get connectionNotActive => isZh
       ? '连接已断开。请重新连接后重试。'
       : 'The connection is not active anymore. Reconnect and try again.';
@@ -435,14 +402,6 @@ class AppLocalizations {
     }
     if (l.contains('does not look valid')) {
       return invalidIpAddress;
-    }
-    if (l.contains('tls settings do not match') ||
-        l.contains('tls enabled') ||
-        l.contains('tls disabled')) {
-      return tlsSettingsMismatch;
-    }
-    if (l.contains('tls certificate could not be loaded')) {
-      return tlsCertificateLoadFailed;
     }
     if (l.contains('connection is not active')) {
       return connectionNotActive;
