@@ -211,25 +211,12 @@ class _SettingsPageState extends State<SettingsPage> {
         return;
       }
 
-      try {
-        final targetDirectory = await AndroidSafService.ensureFlashbyteDirectory(
-          pickedDirectory.uri,
-        );
-        if (!mounted) return;
-        await AppSettings.setDownloadDirectory(targetDirectory);
-        SocketService.instance.setDownloadDirectory(targetDirectory);
-        if (!mounted) return;
-        _downloadDirectoryController.text =
-            AppSettings.formatDownloadDirectoryForDisplay(targetDirectory);
-      } catch (_) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(AppLocalizations.of(context).folderUnavailable),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
+      final targetDirectory = pickedDirectory.uri;
+      await AppSettings.setDownloadDirectory(targetDirectory);
+      SocketService.instance.setDownloadDirectory(targetDirectory);
+      if (!mounted) return;
+      _downloadDirectoryController.text =
+          AppSettings.formatDownloadDirectoryForDisplay(targetDirectory);
       return;
     }
 
