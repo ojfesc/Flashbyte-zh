@@ -43,6 +43,67 @@ class AndroidSafService {
     return decoded.replaceAll(':', ':/');
   }
 
+  /// Full filesystem-style path for display, derived from a SAF tree URI.
+  ///
+  /// Android's external storage provider uses document ids such as
+  /// `primary:Download` or `1234-ABCD:Folder`; map those back to
+  /// `/storage/emulated/0/Download` and `/storage/1234-ABCD/Folder`.
+  static String formatTreeUriForFullPath(String uri) {
+    final parsed = Uri.tryParse(uri);
+    if (parsed != null) {
+      final segments = parsed.pathSegments;
+      final treeIndex = segments.indexOf('tree');
+      if (treeIndex >= 0) {
+        String? documentId;
+        if (treeIndex + 3 < segments.length &&
+            segments[treeIndex + 2] == 'document') {
+          documentId = segments[treeIndex + 3];
+        } else if (treeIndex + 1 < segments.length) {
+          documentId = segments[treeIndex + 1];
+        }
+        if (documentId != null) {
+          final fullPath = _fullPathForDocumentId(documentId);
+          if (fullPath != null) {
+            return fullPath;
+          }
+        }
+      }
+    }
+    return formatTreeUriForDisplay(uri);
+  }
+
+  static String? _fullPathForDocumentId(String documentId) {
+    if (documentId == 'downloads') {
+      return '/storage/emulated/0/Download';
+    }
+    if (documentId.startsWith('primary:')) {
+      final relative = documentId.substring('primary:'.length);
+      return relative.isEmpty
+          ? '/storage/emulated/0'
+          : '/storage/emulated/0/$relative';
+    }
+    if (documentId.startsWith('home:')) {
+      final relative = documentId.substring('home:'.length);
+      return relative.isEmpty
+          ? '/storage/emulated/0'
+          : '/storage/emulated/0/$relative';
+    }
+    if (documentId.startsWith('raw:')) {
+      return documentId.substring('raw:'.length);
+    }
+    final colon = documentId.indexOf(':');
+    if (colon > 0) {
+      final volume = documentId.substring(0, colon);
+      final relative = documentId.substring(colon + 1);
+      if (volume.isNotEmpty) {
+        return relative.isEmpty
+            ? '/storage/$volume'
+            : '/storage/$volume/$relative';
+      }
+    }
+    return null;
+  }
+
   static String trimPathForDisplay(String path) {
     if (isTreeUri(path)) {
       return formatTreeUriForDisplay(path);
