@@ -129,7 +129,13 @@ class AppSettings {
   }
 
   static String formatDownloadDirectoryForDisplay(String path) {
-    return AndroidSafService.trimPathForDisplay(path);
+    if (path.isEmpty) {
+      return path;
+    }
+    if (AndroidSafService.isTreeUri(path)) {
+      return AndroidSafService.formatTreeUriForFullPath(path);
+    }
+    return path;
   }
 
   static Future<String> getDefaultDownloadDirectory() async {
