@@ -2541,6 +2541,12 @@ class _FileSelectionPageState extends State<FileSelectionPage>
     final colorScheme = Theme.of(context).colorScheme;
     final error = UserFacingError.from(message);
     final displayMessage = l10n.localizeError(error.message);
+    // 未知错误的 details 默认就是原文；和正文相同时不再重复显示一遍。
+    final details = error.details?.trim();
+    final showDetails =
+        details != null &&
+        details.isNotEmpty &&
+        details != displayMessage.trim();
 
     await showGeneralDialog(
       context: context,
@@ -2563,7 +2569,7 @@ class _FileSelectionPageState extends State<FileSelectionPage>
           spacing: 10,
           children: [
             Text(displayMessage),
-            if (error.hasDetails)
+            if (showDetails)
               Card(
                 margin: EdgeInsets.zero,
                 color: colorScheme.surfaceContainerHighest,
@@ -2573,7 +2579,7 @@ class _FileSelectionPageState extends State<FileSelectionPage>
                     constraints: const BoxConstraints(maxHeight: 180),
                     child: SingleChildScrollView(
                       child: SelectableText(
-                        error.details!,
+                        details!,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                           fontFamily: 'monospace',
