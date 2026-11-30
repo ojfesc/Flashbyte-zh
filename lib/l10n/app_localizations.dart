@@ -309,6 +309,14 @@ class AppLocalizations {
   String get couldNotReadSelectedFile =>
       isZh ? '无法读取所选文件' : 'Could not read selected file';
   String get disconnectedSnackbar => isZh ? '已断开' : 'Disconnected';
+  String get cannotSendMissingFiles =>
+      isZh ? '无法发送文件' : 'Cannot send files';
+  String get allFilesMissing => isZh
+      ? '文件都已不存在，未发送。'
+      : 'The files no longer exist. Nothing was sent.';
+  String get someFilesMissing => isZh
+      ? '部分文件已不存在，未发送。'
+      : 'Some files no longer exist. Nothing was sent.';
 
   // 传输组件
   String get statusRequest => isZh ? '请求' : 'request';
