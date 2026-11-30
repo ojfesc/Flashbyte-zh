@@ -1003,9 +1003,10 @@ class _TcpChatPageState extends State<TcpChatPage> {
     if (missing > 0) {
       final l10n = AppLocalizations.of(context);
       showScaffoldSnackbar(
-        missing == locations.length
-            ? l10n.allFilesMissing
-            : l10n.someFilesMissing,
+        l10n.missingFilesMessage(
+          total: locations.length,
+          missing: missing,
+        ),
       );
       return;
     }
