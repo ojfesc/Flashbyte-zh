@@ -151,7 +151,6 @@ class _IncomingTransferOfferPageState extends State<IncomingTransferOfferPage> {
       child: Scaffold(
         backgroundColor: colorScheme.surfaceContainerLowest,
         appBar: AppBar(
-          backgroundColor: colorScheme.surfaceContainerLowest,
           centerTitle: true,
           leading: IconButton(
             tooltip: l10n.declineFiles,
