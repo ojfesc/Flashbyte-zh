@@ -8,6 +8,7 @@ import 'package:flashbyte/services/platform/android_document_service.dart';
 import 'package:flashbyte/services/platform/android_saf_service.dart';
 import 'package:flashbyte/services/transfer/socket_service.dart';
 import 'package:flashbyte/services/transfer/clipboard_text_file.dart';
+import 'package:flashbyte/services/transfer/file_availability.dart';
 import 'package:flashbyte/features/transfers/widgets/transfer_widget.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -992,8 +993,20 @@ class _TcpChatPageState extends State<TcpChatPage> {
   }
 
   /// 一个文件走单文件请求；多个文件合成一次批量请求，接收方一次批准整批。
-  void _sendLocations(List<String> locations) {
+  Future<void> _sendLocations(List<String> locations) async {
     if (locations.isEmpty) {
+      return;
+    }
+    // 发送前先确认文件还在：有缺失就整批不发，避免批量里被静默跳过。
+    final missing = await countMissingFiles(locations);
+    if (!mounted) return;
+    if (missing > 0) {
+      final l10n = AppLocalizations.of(context);
+      showScaffoldSnackbar(
+        missing == locations.length
+            ? l10n.allFilesMissing
+            : l10n.someFilesMissing,
+      );
       return;
     }
     if (locations.length == 1) {
@@ -1023,7 +1036,7 @@ class _TcpChatPageState extends State<TcpChatPage> {
       );
       return;
     }
-    _sendLocations(locations);
+    await _sendLocations(locations);
   }
 
   /// 把粘贴板文本写成临时文件后按普通文件发送，接收端会写回粘贴板。
@@ -1059,7 +1072,7 @@ class _TcpChatPageState extends State<TcpChatPage> {
           showScaffoldSnackbar(l10n.noFilesInSelectedFolder);
           return;
         }
-        _sendLocations([for (final document in documents) document.uri]);
+        await _sendLocations([for (final document in documents) document.uri]);
         return;
       }
 
@@ -1088,7 +1101,7 @@ class _TcpChatPageState extends State<TcpChatPage> {
         }
         return;
       }
-      _sendLocations(paths);
+      await _sendLocations(paths);
     } catch (_) {
       if (mounted) {
         showScaffoldSnackbar(l10n.cannotReadFolder);
