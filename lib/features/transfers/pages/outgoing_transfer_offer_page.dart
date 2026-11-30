@@ -123,7 +123,6 @@ class _OutgoingTransferOfferPageState extends State<OutgoingTransferOfferPage> {
       child: Scaffold(
         backgroundColor: colorScheme.surfaceContainerLowest,
         appBar: AppBar(
-          backgroundColor: colorScheme.surfaceContainerLowest,
           centerTitle: true,
           leading: IconButton(
             tooltip: l10n.cancelTransferTooltip,
