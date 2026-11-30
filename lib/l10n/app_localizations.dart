@@ -312,11 +312,11 @@ class AppLocalizations {
   String get cannotSendMissingFiles =>
       isZh ? '无法发送文件' : 'Cannot send files';
   String get allFilesMissing => isZh
-      ? '文件都已不存在，未发送。'
-      : 'The files no longer exist. Nothing was sent.';
+      ? '文件都已不存在，请重新选择。'
+      : 'The files no longer exist. Please choose them again.';
   String get someFilesMissing => isZh
-      ? '部分文件已不存在，未发送。'
-      : 'Some files no longer exist. Nothing was sent.';
+      ? '部分文件已不存在，请重新选择。'
+      : 'Some files no longer exist. Please choose them again.';
 
   // 传输组件
   String get statusRequest => isZh ? '请求' : 'request';
