@@ -117,8 +117,8 @@ class AppLocalizations {
       : 'Disconnect before changing the destination folder.';
   String get autoReceive => isZh ? '自动接收' : 'Auto receive';
   String get autoReceiveSubtitle => isZh
-      ? '收到文件请求时直接接收，双方都不显示确认页。'
-      : 'Accept incoming files immediately without showing approval pages on either device.';
+      ? '收到文件请求时直接接收。'
+      : 'Accept incoming files immediately.';
 
   // 设置页 - 对话框与提示
   String get portRangeError =>
