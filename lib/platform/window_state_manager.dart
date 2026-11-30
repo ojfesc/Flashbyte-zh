@@ -68,6 +68,10 @@ class WindowStateManager with WindowListener {
 
   /// 收到对端主动发起的文件传输时激活窗口，让接收确认界面立即可见。
   void _handleIncomingOffer(Map<String, dynamic> message) {
+    // 重放消息只用于分享页重建，不能再次把窗口拉到最前。
+    if (message['replayed'] == true) {
+      return;
+    }
     final status = message['status'] ?? message['command'];
     if (status != 'start' || message['pendingAcceptance'] != true) {
       return;
