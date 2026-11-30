@@ -1112,9 +1112,6 @@ class _FileSelectionPageState extends State<FileSelectionPage>
         appBar: AppBar(
           title: Text(l10n.appTitle),
           centerTitle: !useWideLayout,
-          backgroundColor: useWideLayout
-              ? colorScheme.surface
-              : colorScheme.surfaceContainerLowest,
           actions: [
             IconButton(
               tooltip: l10n.settings,
