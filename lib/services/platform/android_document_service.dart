@@ -25,6 +25,31 @@ class AndroidDocumentService {
     return _toPaths(raw);
   }
 
+  /// 查询 content:// 文档的元数据；文档已不存在或无法读取时返回 null。
+  ///
+  /// 只读 OpenableColumns 和文件描述符信息，不读取文件内容。
+  Future<({String name, int size})?> statDocument(String uri) async {
+    if (!Platform.isAndroid || uri.isEmpty) {
+      return null;
+    }
+    try {
+      final raw = await _channel.invokeMethod<dynamic>('statUri', {
+        'uri': uri,
+      });
+      if (raw is! Map) {
+        return null;
+      }
+      final name = raw['name'];
+      final size = raw['size'];
+      if (name is! String || name.isEmpty || size is! int || size < 0) {
+        return null;
+      }
+      return (name: name, size: size);
+    } on Exception {
+      return null;
+    }
+  }
+
   List<FastFilePickerPath> _toPaths(dynamic raw) {
     if (raw is! List) {
       return const [];
