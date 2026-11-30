@@ -245,11 +245,9 @@ class _TcpChatPageState extends State<TcpChatPage> {
             _applyResumed(message['fileId'] as String?);
             break;
           case 'transfer_accepted':
+            // 接受回执按文件逐个到达；批量里还没轮到的卡片不能因此进入传输中，
+            // 否则会提前长出“暂停/取消”。真正开始由各自的 start / progress 驱动。
             _requestAccepted = true;
-            _updateTransferStatus(
-              message['fileId'] as String?,
-              TransferStatus.inProgress,
-            );
             break;
           case 'transfer_cancelled':
           case 'transfer_declined':
@@ -1498,6 +1496,13 @@ class _TcpChatPageState extends State<TcpChatPage> {
   }) {
     if (uuid == null || progress == null) {
       return;
+    }
+    // 只有真正在传的文件才会有进度：用它兜底漏掉的开始消息，排队卡不提前转态。
+    final widget = _widgetFor(uuid);
+    if (widget != null &&
+        (widget.status == TransferStatus.pending ||
+            widget.status == TransferStatus.queued)) {
+      _updateTransferStatus(uuid, TransferStatus.inProgress);
     }
     final notifier = _transferProgress[uuid];
     if (notifier == null) {
