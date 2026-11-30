@@ -1110,7 +1110,7 @@ class _FileSelectionPageState extends State<FileSelectionPage>
             ? colorScheme.surface
             : colorScheme.surfaceContainerLowest,
         appBar: AppBar(
-          title: Text(l10n.flashbyte),
+          title: Text(l10n.appTitle),
           centerTitle: !useWideLayout,
           backgroundColor: useWideLayout
               ? colorScheme.surface
