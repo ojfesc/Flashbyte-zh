@@ -757,9 +757,10 @@ class _FileSelectionPageState extends State<FileSelectionPage>
       final l10n = AppLocalizations.of(context);
       await _showErrorDialog(
         title: l10n.cannotSendMissingFiles,
-        message: missing == locations.length
-            ? l10n.allFilesMissing
-            : l10n.someFilesMissing,
+        message: l10n.missingFilesMessage(
+          total: locations.length,
+          missing: missing,
+        ),
       );
       return;
     }
