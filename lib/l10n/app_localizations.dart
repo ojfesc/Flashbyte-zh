@@ -311,12 +311,23 @@ class AppLocalizations {
   String get disconnectedSnackbar => isZh ? '已断开' : 'Disconnected';
   String get cannotSendMissingFiles =>
       isZh ? '无法发送文件' : 'Cannot send files';
+  String get singleFileMissing => isZh
+      ? '文件已不存在，请重新选择。'
+      : 'The file no longer exists. Please choose it again.';
   String get allFilesMissing => isZh
-      ? '文件都已不存在，请重新选择。'
-      : 'The files no longer exist. Please choose them again.';
+      ? '文件全都不存在，请重新选择。'
+      : 'None of the files exist anymore. Please choose them again.';
   String get someFilesMissing => isZh
       ? '部分文件已不存在，请重新选择。'
       : 'Some files no longer exist. Please choose them again.';
+
+  /// 发送前校验失败时的提示：单个文件、多个文件全缺、部分缺失分别用不同文案。
+  String missingFilesMessage({required int total, required int missing}) {
+    if (missing < total) {
+      return someFilesMissing;
+    }
+    return total > 1 ? allFilesMissing : singleFileMissing;
+  }
 
   // 传输组件
   String get statusRequest => isZh ? '请求' : 'request';
