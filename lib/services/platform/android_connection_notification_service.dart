@@ -449,6 +449,12 @@ class AndroidConnectionNotificationService with WidgetsBindingObserver {
   }
 
   void _handleSocketMessage(Map<String, dynamic> message) {
+    // 重放消息只用于分享页重建列表；通知服务已经处理过对应的原始消息，
+    // 再按“新请求”处理会把已接受的批量请求重新弹成待批准通知。
+    if (message['replayed'] == true) {
+      return;
+    }
+
     final status = message['status'] ?? message['command'];
 
     switch (status) {
