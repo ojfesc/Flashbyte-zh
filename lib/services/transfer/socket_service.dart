@@ -378,14 +378,22 @@ class SocketService {
     });
   }
 
+  /// Replays the request start and latest state for the page that just opened.
+  ///
+  /// 重放消息带 `replayed` 标记：已经处理过原始消息的监听者（通知服务、主页）
+  /// 不能再次按“新请求”处理，否则已接受的请求会重新弹出待批准通知。
   void replayTransferState() {
     for (final entry in _transferStartMessages.entries) {
-      _messageStreamController.add(Map<String, dynamic>.from(entry.value));
+      _messageStreamController.add({
+        ...Map<String, dynamic>.from(entry.value),
+        'replayed': true,
+      });
       final latestMessage = _transferLatestMessages[entry.key];
       if (latestMessage != null) {
-        _messageStreamController.add(
-          Map<String, dynamic>.from(latestMessage),
-        );
+        _messageStreamController.add({
+          ...Map<String, dynamic>.from(latestMessage),
+          'replayed': true,
+        });
       }
     }
   }
