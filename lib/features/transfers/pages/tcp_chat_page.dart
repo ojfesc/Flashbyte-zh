@@ -117,6 +117,10 @@ class _TcpChatPageState extends State<TcpChatPage> {
             if (fileId == null) break;
 
             if (message['pendingAcceptance'] == true) {
+              // 新的单文件请求替换上一次请求的列表；重放或已有卡片时保留当前列表。
+              if (message['replayed'] != true && !_hasTransferWidget(fileId)) {
+                _clearCardsForNewRequest();
+              }
               _startSingleRequest(fileId);
               setState(() {
                 isSharingInProgress = true;
@@ -189,6 +193,11 @@ class _TcpChatPageState extends State<TcpChatPage> {
 
             if (needsAccept) {
               if (sendIsBatch) {
+                // 一批文件会连续发多条 send_start；只在请求真正开始的
+                // 第一条清空旧列表，续传重连也按新请求替换。
+                if (!isSharingInProgress && message['replayed'] != true) {
+                  _clearCardsForNewRequest();
+                }
                 if (_requestFileIds.isEmpty) {
                   _requestAccepted = false;
                 }
@@ -196,6 +205,9 @@ class _TcpChatPageState extends State<TcpChatPage> {
                   _requestFileIds = [..._requestFileIds, sendFileId];
                 }
               } else {
+                if (message['replayed'] != true) {
+                  _clearCardsForNewRequest();
+                }
                 _startSingleRequest(sendFileId);
               }
             } else {
@@ -1495,6 +1507,25 @@ class _TcpChatPageState extends State<TcpChatPage> {
     return _fileTransferWidgets.value.any((widget) => widget.uuid == uuid);
   }
 
+  /// 新请求开始时清空上一请求的卡片，只保留当前请求的文件。
+  ///
+  /// 发送页的已选文件列表是“替换”语义；分享页原来把新卡片追加在旧卡片末尾，
+  /// 多个请求后列表会越积越长，这里改成每个新请求从空列表开始。
+  void _clearCardsForNewRequest() {
+    for (final uuid in _transferProgress.keys.toList()) {
+      _disposeTransferProgress(uuid);
+    }
+    _pendingTransferStatuses.clear();
+    _pendingTransferCanResume.clear();
+    _pendingTransferPausedBy.clear();
+    _pausedFileIds.clear();
+    _requestPausedByPeer = false;
+    _requestFileIds = [];
+    _requestAccepted = false;
+    isSharingInProgress = false;
+    _fileTransferWidgets.value = [];
+  }
+
   void _setTransferProgress(
     String? uuid,
     double? progress, {
@@ -1788,6 +1819,11 @@ class _TcpChatPageState extends State<TcpChatPage> {
     }
 
     final fileIds = [for (final file in files) file['fileId'] as String];
+
+    // 新的批量请求替换上一次请求的列表；进入页面时的重放不能清空已建好的卡片。
+    if (message['replayed'] != true) {
+      _clearCardsForNewRequest();
+    }
 
     setState(() {
       _requestFileIds = fileIds;
