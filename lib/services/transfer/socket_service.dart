@@ -30,6 +30,10 @@ class SocketService {
   Completer<void>? _outgoingOfferCancelCompleter;
   Future<void> _lifecycleOperation = Future.value();
 
+  /// 销毁接收隔离区前等待它回执 `shutdown_done` 的挂起点，按 token 对应。
+  final Map<int, Completer<void>> _shutdownWaiters = {};
+  int _shutdownToken = 0;
+
   final _messageStreamController = StreamController<IsolateMessage>.broadcast();
   final _connectionStatusController = StreamController<bool>.broadcast();
   final Map<String, IsolateMessage> _transferStartMessages = {};
@@ -155,11 +159,19 @@ class SocketService {
           }
           return;
         }
+        final typedMessage = message as IsolateMessage;
+        // 关闭回执要在代次检查之前处理：shutdown 期间代次已经递增。
+        if (typedMessage['command'] == 'shutdown_done') {
+          final token = typedMessage['token'];
+          if (token is int) {
+            _shutdownWaiters.remove(token)?.complete();
+          }
+          return;
+        }
         if (generation != _connectionGeneration) {
           return;
         }
 
-        final typedMessage = message as IsolateMessage;
         final status = typedMessage['status'] ?? typedMessage['command'];
         if (status == 'hosting' && !hostingCompleter.isCompleted) {
           _hostIsListening = true;
@@ -429,13 +441,14 @@ class SocketService {
   }
 
   void stopConnection() {
+    final isolate = _receiverIsolate;
+    final sendPort = _toIsolateSendPort;
+    final subscription = _streamSubscription;
+    final port = _uiReceivePort;
+
     _connectionGeneration++;
     _setConnectionEstablished(false);
     _completeDisconnectWaiter();
-    _streamSubscription?.cancel();
-    _uiReceivePort?.close();
-    _receiverIsolate?.kill(priority: Isolate.immediate);
-
     _receiverIsolate = null;
     _toIsolateSendPort = null;
     _streamSubscription = null;
@@ -443,6 +456,59 @@ class SocketService {
     _hostIsListening = false;
     _isClientMode = false;
     _disconnectRequested = false;
+
+    if (isolate == null) {
+      return;
+    }
+
+    if (sendPort == null) {
+      // 还没拿到隔离区的发送端口：它还没开始任何平台通道调用，直接销毁。
+      unawaited(_closeIsolateTransport(subscription, port));
+      isolate.kill(priority: Isolate.immediate);
+      return;
+    }
+
+    // 隔离区可能还在等平台通道回复（SAF 写入、剪贴板、路径查询等）。后台隔离区
+    // 在回复到达前退出会让引擎命中 did_send 断言崩溃，所以先发 shutdown，等它
+    // 收完落盘清理并回执后再销毁。
+    final token = ++_shutdownToken;
+    final completer = Completer<void>();
+    _shutdownWaiters[token] = completer;
+    sendPort.send({'command': 'shutdown', 'token': token});
+    unawaited(
+      _disposeIsolateAfterShutdown(
+        isolate: isolate,
+        subscription: subscription,
+        port: port,
+        token: token,
+        completer: completer,
+      ),
+    );
+  }
+
+  Future<void> _disposeIsolateAfterShutdown({
+    required Isolate isolate,
+    required StreamSubscription? subscription,
+    required ReceivePort? port,
+    required int token,
+    required Completer<void> completer,
+  }) async {
+    try {
+      await completer.future.timeout(const Duration(seconds: 5));
+    } on TimeoutException {
+      // 平台调用卡住时仍然销毁，避免隔离区泄漏。
+    }
+    _shutdownWaiters.remove(token);
+    await _closeIsolateTransport(subscription, port);
+    isolate.kill(priority: Isolate.immediate);
+  }
+
+  Future<void> _closeIsolateTransport(
+    StreamSubscription? subscription,
+    ReceivePort? port,
+  ) async {
+    await subscription?.cancel();
+    port?.close();
   }
 
   void _completeDisconnectWaiter() {
