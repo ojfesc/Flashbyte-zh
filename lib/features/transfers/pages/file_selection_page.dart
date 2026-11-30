@@ -13,6 +13,7 @@ import 'package:flashbyte/models/discovered_device.dart';
 import 'package:flashbyte/services/discovery/device_discovery_service.dart';
 import 'package:flashbyte/services/transfer/socket_service.dart';
 import 'package:flashbyte/services/transfer/clipboard_text_file.dart';
+import 'package:flashbyte/services/transfer/file_availability.dart';
 import 'package:flashbyte/services/platform/android_document_service.dart';
 import 'package:flashbyte/services/platform/android_saf_service.dart';
 import 'package:flashbyte/models/user_facing_error.dart';
@@ -737,11 +738,31 @@ class _FileSelectionPageState extends State<FileSelectionPage>
       return;
     }
 
+    // 先进入“连接中”，校验期间不允许重复点击。
     setState(() {
       isConnectingToSender = true;
       chatOpened = false;
       _selectedReceiverPreview = receiverPreview;
     });
+
+    // 发送前先确认列表里的文件还在：有缺失就整批不发，避免批量里被静默跳过。
+    final locations = _selectedFileLocations();
+    final missing = await countMissingFiles(locations);
+    if (!mounted) return;
+    if (missing > 0 || locations.isEmpty) {
+      setState(() {
+        isConnectingToSender = false;
+        _selectedReceiverPreview = null;
+      });
+      final l10n = AppLocalizations.of(context);
+      await _showErrorDialog(
+        title: l10n.cannotSendMissingFiles,
+        message: missing == locations.length
+            ? l10n.allFilesMissing
+            : l10n.someFilesMissing,
+      );
+      return;
+    }
 
     try {
       await DeviceDiscoveryService.instance.stopAdvertising();
@@ -1031,15 +1052,7 @@ class _FileSelectionPageState extends State<FileSelectionPage>
 
   void _sendSelectedFiles() {
     final l10n = AppLocalizations.of(context);
-    final locations = <String>[];
-    for (final pickedFile in selectedFiles) {
-      final fileLocation = Platform.isAndroid && pickedFile.uri != null
-          ? pickedFile.uri
-          : pickedFile.path;
-      if (fileLocation != null) {
-        locations.add(fileLocation);
-      }
-    }
+    final locations = _selectedFileLocations();
     if (locations.isEmpty) {
       return;
     }
@@ -1061,6 +1074,20 @@ class _FileSelectionPageState extends State<FileSelectionPage>
         clipboard: isClipboard,
       );
     }
+  }
+
+  /// 发送页当前选择对应的路径/URI，与真正发送时使用的列表保持一致。
+  List<String> _selectedFileLocations() {
+    final locations = <String>[];
+    for (final pickedFile in selectedFiles) {
+      final fileLocation = Platform.isAndroid && pickedFile.uri != null
+          ? pickedFile.uri
+          : pickedFile.path;
+      if (fileLocation != null) {
+        locations.add(fileLocation);
+      }
+    }
+    return locations;
   }
 
   Future<void> _cancelOutgoingOffer() async {
