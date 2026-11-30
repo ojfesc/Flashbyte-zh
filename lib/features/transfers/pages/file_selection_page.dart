@@ -2580,7 +2580,7 @@ class _FileSelectionPageState extends State<FileSelectionPage>
                     constraints: const BoxConstraints(maxHeight: 180),
                     child: SingleChildScrollView(
                       child: SelectableText(
-                        details!,
+                        details,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                           fontFamily: 'monospace',
