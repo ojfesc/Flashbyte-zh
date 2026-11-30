@@ -315,7 +315,7 @@ class AppLocalizations {
       ? '文件已不存在，请重新选择。'
       : 'The file no longer exists. Please choose it again.';
   String get allFilesMissing => isZh
-      ? '文件全都不存在，请重新选择。'
+      ? '文件全部不存在，请重新选择。'
       : 'None of the files exist anymore. Please choose them again.';
   String get someFilesMissing => isZh
       ? '部分文件已不存在，请重新选择。'
