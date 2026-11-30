@@ -2479,13 +2479,28 @@ Future<void> _cleanupStalePartials({
     final directory = Directory(
       await _partialDirectoryForResolved(resolved),
     );
+    await _deleteStalePartials(directory);
+  } catch (_) {
+    // Cleanup is best effort and must never block a transfer.
+  }
+}
+
+/// Deletes partial files older than [_partialMaxAge] in [directory].
+///
+/// A partial only survives a disconnect so the next connection can resume it.
+/// Files nobody resumed would otherwise occupy storage forever.
+Future<void> _deleteStalePartials(Directory directory) async {
+  try {
     if (!await directory.exists()) {
       return;
     }
-
     final cutoff = DateTime.now().subtract(_partialMaxAge);
     await for (final entity in directory.list()) {
-      if (entity is! File || !entity.path.endsWith('.flashbytepart')) {
+      if (entity is! File) {
+        continue;
+      }
+      final name = entity.uri.pathSegments.last;
+      if (!name.startsWith('flashbyte_part_')) {
         continue;
       }
       try {
@@ -2498,9 +2513,7 @@ Future<void> _cleanupStalePartials({
         // skipping it is safe, the next session retries.
       }
     }
-  } catch (_) {
-    // Cleanup is best effort and must never block a transfer.
-  }
+  } catch (_) {}
 }
 
 /// Deletes SAF partial documents left by transfers nobody resumed.
@@ -2536,33 +2549,36 @@ String _resumeKeySegment(String value) {
   return safe.isEmpty ? 'empty' : safe;
 }
 
-String _partialPathFor(String directory, String resumeKey) {
-  return '$directory/${_resumeKeySegment(resumeKey)}.flashbytepart';
-}
-
-/// Name of the partial document kept inside a SAF tree.
+/// Name of the partial file the receiver writes before the transfer completes.
 ///
-/// A non-empty [resumeKey] gives a stable name; batch requests have no key, so
-/// they get a unique name and cannot resume from an earlier attempt.
-String _safPartialName(String resumeKey) {
+/// The file lives beside the final file so archiving it is a same-volume
+/// rename. A non-empty [resumeKey] gives a stable name so a later offer can
+/// resume from its length; batch requests have no key, so they get a unique
+/// name and cannot resume from an earlier attempt.
+String _partialNameFor(String resumeKey) {
   final segment = resumeKey.isEmpty
       ? Uuid().v4()
       : _resumeKeySegment(resumeKey);
   return 'flashbyte_part_$segment';
 }
 
+/// Directory that holds partial files for [resolvedDirectory].
+///
+/// Desktop keeps them in the receive folder itself. Android cannot open the
+/// selected SAF tree as a [Directory], so the non-SAF fallback stays in app
+/// storage.
 Future<String> _partialDirectoryForResolved(String resolvedDirectory) async {
   if (Platform.isAndroid) {
     final support = await getApplicationSupportDirectory();
     return '${support.path}/flashbyte_partial';
   }
-  return '$resolvedDirectory/.flashbyte_partial';
+  return resolvedDirectory;
 }
 
 /// Reads the number of already-received bytes for [resumeKey].
 ///
 /// SAF targets keep the partial document in the destination tree; other
-/// targets keep a regular partial file.
+/// targets keep a regular partial file in the receive folder.
 Future<int> _partialSizeFor({
   required String? configuredDownloadDirectory,
   required String resumeKey,
@@ -2580,7 +2596,10 @@ Future<int> _partialSizeFor({
   }
   if (Platform.isAndroid && AndroidSafService.isTreeUri(resolved)) {
     try {
-      final child = await Saf().child(resolved, [_safPartialName(resumeKey)]);
+      final child = await Saf().child(
+        resolved,
+        [_partialNameFor(resumeKey)],
+      );
       if (child == null || child.isDir) {
         return 0;
       }
@@ -2590,7 +2609,7 @@ Future<int> _partialSizeFor({
     }
   }
   final directory = await _partialDirectoryForResolved(resolved);
-  final file = File(_partialPathFor(directory, resumeKey));
+  final file = File('$directory/${_partialNameFor(resumeKey)}');
   try {
     if (await file.exists()) {
       return await file.length();
@@ -2601,9 +2620,8 @@ Future<int> _partialSizeFor({
 
 /// Creates a resumable output target.
 ///
-/// Non-SAF destinations use a regular partial file that is renamed on success.
-/// SAF destinations stream directly into a partial document inside the target
-/// tree and rename it on success, so no second local copy is needed.
+/// Every destination writes into a partial file beside the final file and
+/// renames it on success, so archiving never copies the payload again.
 Future<core.OutputTarget> _createOutputTarget({
   required String? configuredDownloadDirectory,
   required String originalFileName,
@@ -2654,8 +2672,7 @@ Future<core.OutputTarget> _createOutputTarget({
   final partialDirectory = await _partialDirectoryForResolved(
     resolvedDirectory,
   );
-  await Directory(partialDirectory).create(recursive: true);
-  final partialFile = File(_partialPathFor(partialDirectory, resumeKey));
+  final partialFile = File('$partialDirectory/${_partialNameFor(resumeKey)}');
 
   var existingSize = 0;
   try {
@@ -2689,15 +2706,9 @@ Future<core.OutputTarget> _createOutputTarget({
   );
 
   Future<void> finalize() async {
-    final finalFile = File('$resolvedDirectory/$finalName');
-    try {
-      await partialFile.rename(finalFile.path);
-    } catch (_) {
-      // A cross-device rename is not possible on every platform; copy then
-      // delete the partial instead.
-      await partialFile.copy(finalFile.path);
-      await partialFile.delete();
-    }
+    // The partial sits in the receive folder, so archiving is a rename on the
+    // same volume and never a cross-device copy.
+    await partialFile.rename('$resolvedDirectory/$finalName');
   }
 
   return core.OutputTarget.custom(
@@ -2734,7 +2745,7 @@ Future<core.OutputTarget> _createSafOutputTarget({
   required int startOffset,
   void Function(Object error)? onWriteError,
 }) async {
-  final tempName = _safPartialName(resumeKey);
+  final tempName = _partialNameFor(resumeKey);
   var existing = await saf.child(directoryUri, [tempName]);
   if (existing != null && existing.isDir) {
     throw Exception('SAF partial path is a directory.');
