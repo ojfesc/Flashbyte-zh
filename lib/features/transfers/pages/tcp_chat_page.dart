@@ -121,6 +121,12 @@ class _TcpChatPageState extends State<TcpChatPage> {
               setState(() {
                 isSharingInProgress = true;
               });
+              // 进入页面时 replayTransferState 会重放同一条请求。已经有卡片说明
+              // 状态已经建立（例如确认页已接受、卡片已是排队），不能退回“待接收”，
+              // 也不能再触发一次自动接收。
+              if (_hasTransferWidget(fileId)) {
+                break;
+              }
               addFileWidget(
                 filePath: message['filePath'],
                 fileName: message['fileName'],
@@ -1788,21 +1794,31 @@ class _TcpChatPageState extends State<TcpChatPage> {
       _requestAccepted = false;
       isSharingInProgress = true;
     });
+    var addedAny = false;
     for (final file in files) {
+      final fileId = file['fileId'] as String;
+      // 重放同一条批量请求时，确认页已经建好的卡片要保持排队/传输中状态，
+      // 不能被重新写成“待接收”。
+      if (_hasTransferWidget(fileId)) {
+        continue;
+      }
       // 批量请求的每张卡片都提供“接收/拒绝”，点哪一张都作用于整批。
       addFileWidget(
         filePath: '',
         fileName: (file['fileName'] as String?) ?? '',
         fileSize: sizeConvert(((file['fileSize'] as int?) ?? 0).toDouble()),
-        uuid: file['fileId'] as String,
+        uuid: fileId,
         isReceived: true,
         clipboard: file['clipboard'] == true,
         status: TransferStatus.pending,
         onAccept: _acceptAllRequest,
         onDecline: _declineAllRequest,
       );
+      addedAny = true;
     }
-    unawaited(_acceptBatchIfAutoReceive(fileIds));
+    if (addedAny) {
+      unawaited(_acceptBatchIfAutoReceive(fileIds));
+    }
   }
 
   /// 请求被拒绝或被取消：批量请求的第一个文件结束即视为整批结束。
