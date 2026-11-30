@@ -495,6 +495,20 @@ void fileReceiverIsolate(List<Object> args) {
       }
       // 回执不能省：SocketService.disconnect() 的 future 等这条消息才会完成。
       toUiSendPort.send({'command': 'disconnect'});
+    } else if (command['command'] == 'shutdown') {
+      localDisconnectRequested = true;
+      try {
+        clientSocket?.destroy();
+        await serverSocket?.close();
+      } catch (_) {}
+      // 先让 socket 关闭触发的落盘清理（SAF 写入流等平台调用）返回，再回执。
+      // 后台隔离区在平台通道回复到达前被销毁会让引擎 did_send 断言崩溃。
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      await _pendingReceiveCleanup.catchError((_) {});
+      toUiSendPort.send({
+        'command': 'shutdown_done',
+        'token': command['token'],
+      });
     } else if (command['command'] == 'update_peer_info') {
       // 会话中改名：把最新的 peer_info 再发给对端，对方不用重连就能刷新显示名。
       final snapshot = localPeerInfoSnapshot;
