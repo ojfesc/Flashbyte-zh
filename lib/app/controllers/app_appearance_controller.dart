@@ -87,6 +87,18 @@ class AppAppearanceController extends ChangeNotifier {
       colorScheme: harmonizedScheme,
       scaffoldBackgroundColor: harmonizedScheme.surface,
       canvasColor: harmonizedScheme.surface,
+      appBarTheme: _buildAppBarTheme(harmonizedScheme),
+    );
+  }
+
+  /// App bar keeps the color Material switches to while content scrolls under
+  /// it, so the bar looks the same at every scroll offset.
+  static AppBarTheme _buildAppBarTheme(ColorScheme scheme) {
+    return AppBarTheme(
+      backgroundColor: scheme.surfaceContainer,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
     );
   }
 
@@ -183,6 +195,7 @@ class AppAppearanceController extends ChangeNotifier {
       colorScheme: scheme,
       scaffoldBackgroundColor: const Color(0xFF000000),
       canvasColor: const Color(0xFF000000),
+      appBarTheme: _buildAppBarTheme(scheme),
     );
   }
 }
