@@ -78,6 +78,7 @@ class _FilePreviewWidgetState extends State<FilePreviewWidget> {
     _transferSubscription = SocketService.instance.messageStream.listen((
       message,
     ) {
+      if (message['replayed'] == true) return;
       if (message['fileId'] != widget.uuid || !mounted) {
         return;
       }
