@@ -810,6 +810,8 @@ class _FileSelectionPageState extends State<FileSelectionPage>
 
   void _handleSocketMessage(Map<String, dynamic> message) {
     if (!mounted) return;
+    // 重放消息只用于分享页重建列表，主页不能再据此弹出接收确认页。
+    if (message['replayed'] == true) return;
 
     final status = message['status'];
     final l10n = AppLocalizations.of(context);
